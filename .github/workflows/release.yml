@@ -7,7 +7,8 @@ name: release
 # hand with dry-run off publishes only when it is started on a tag (to finish
 # a release whose tag run failed); on a branch it never publishes.
 #
-# Jobs: check (ci.yml itself) and on-main (the tag is a commit of main) →
+# Jobs: passed (a full CI run that already passed on this commit), check
+# (ci.yml itself, only without one) and on-main (the tag is a commit of main) →
 # build (six platforms, built twice, SBOMs, SHA256SUMS) → sign (cosign
 # keyless over SHA256SUMS, build provenance) → publish (in the release
 # environment: a draft release with every file, then made public).
@@ -39,7 +40,34 @@ jobs:
   # tests, fuzzing, govulncheck, the size report and the package gate on the six
   # platforms. MariaDB's userstat stays off here, so its fallback path is
   # tested too.
+  #
+  # The commit a tag names has usually passed them already: CI runs on every
+  # push to main. passed finds such a run (push, by hand or nightly; a pull
+  # request run skips the database jobs) of this very commit, and check then
+  # does not run them again. Tag after main's CI is green.
+  passed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: A full CI run of this commit that passed
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch" or .event == "schedule")][0].html_url // ""')"
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then echo "$SHA passed CI: $run"; else echo "no full CI run of $SHA passed: check runs it"; fi
+
   check:
+    needs: passed
+    # Also when passed itself failed: then nothing proves a run, so check runs.
+    if: ${{ !cancelled() && needs.passed.outputs.run == '' }}
     uses: ./.github/workflows/ci.yml
     with:
       mariadb-userstat: "off"
@@ -74,7 +102,9 @@ jobs:
   # are byte for byte the same. The build date is the commit time, so anyone
   # can rebuild the tag and get the same bytes (docs/security.md).
   build:
-    needs: [check, on-main]
+    needs: [passed, check, on-main]
+    # check is skipped when passed found a run; any other outcome stops here.
+    if: ${{ !cancelled() && needs.on-main.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped' && needs.passed.outputs.run != '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -160,6 +190,8 @@ jobs:
   # and SBOM, so one signature covers the release.
   sign:
     needs: build
+    # Explicit: a skipped check further up would skip this job by default.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -208,7 +240,7 @@ jobs:
   # in the repository settings (Environments) without changing this file.
   publish:
     needs: sign
-    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.dry-run == false)
+    if: ${{ !cancelled() && needs.sign.result == 'success' && github.ref_type == 'tag' && (github.event_name == 'push' || inputs.dry-run == false) }}
     environment: release
     runs-on: ubuntu-latest
     permissions:

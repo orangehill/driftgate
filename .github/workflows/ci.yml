@@ -29,8 +29,10 @@ permissions:
 # A newer push to the same branch cancels the run still going. Called by the
 # release workflow, github.workflow is "release": its checks never cancel a
 # CI run of the same branch, nor share the release's own group.
+# The nightly run has a group of its own, so it never cancels a push's run,
+# the run a release relies on (release.yml, passed).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || 'run' }}-${{ github.ref }}
   cancel-in-progress: true
 
 # How long one test package may run before go test stops it (go's default
@@ -90,10 +92,10 @@ jobs:
         with:
           go-version-file: go.mod
       # Service containers take no command line: MariaDB's per-table counters
-      # (userstat) are turned on here. The tests also run without them (the
-      # release runs them so, to test the fallback path).
+      # (userstat) are turned on here. The tests also run without them, to
+      # test the fallback path: nightly, and in a release that checks itself.
       - name: MariaDB userstat
-        if: inputs.mariadb-userstat != 'off'
+        if: inputs.mariadb-userstat != 'off' && github.event_name != 'schedule'
         run: |
           docker exec ${{ job.services.mariadb.id }} mariadb -uroot -pdg -e "SET GLOBAL userstat = 1"
           docker exec ${{ job.services.mariadb-state.id }} mariadb -uroot -pdg -e "SET GLOBAL userstat = 1"
