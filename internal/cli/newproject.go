@@ -482,7 +482,7 @@ func (dr *draft) write() error {
 	if err := snapshot.WriteFile(l.Config, []byte(dr.configText()), 0o644); err != nil {
 		return err
 	}
-	if err := (&catalog.Catalog{Requests: []catalog.Request{}}).Save(l.Catalog); err != nil {
+	if err := catalog.Empty().Save(l.Catalog); err != nil {
 		return err
 	}
 	allow := initAllowlist

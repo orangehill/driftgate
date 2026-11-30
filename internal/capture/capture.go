@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -110,6 +112,12 @@ type Summary struct {
 	// NoRowValues: row_tracking is on, but no project key was at hand, so
 	// the values requests wrote into tracked rows were not recorded.
 	NoRowValues bool
+	// Throttled are the requests whose response carries a rate limit's
+	// x-ratelimit-limit, with its value; Limited those answered 429 by a
+	// rate limit (with x-ratelimit-limit, x-ratelimit-remaining or
+	// retry-after): the limit's answer, not the route's.
+	Throttled map[string]int
+	Limited   []string
 }
 
 // Time is where a capture spent its time.
@@ -245,7 +253,7 @@ func Run(ctx context.Context, p *config.Project, cat *catalog.Catalog, opt Optio
 	r := &runner{p: p, set: set, services: services, detector: detector, out: opt.Out, log: opt.Log, env: opt.Env, tr: tr,
 		timings: map[string]int64{},
 		sum: &Summary{Personal: map[string][]pii.Finding{}, Unscanned: map[string]string{}, Writers: map[string][]string{},
-			Retried: map[string]*snapshot.Retry{}, NoRowValues: noValues}}
+			Retried: map[string]*snapshot.Retry{}, NoRowValues: noValues, Throttled: map[string]int{}}}
 	if r.uploads, err = prepareUploads(p, all); err != nil {
 		return nil, err
 	}
@@ -1238,6 +1246,7 @@ func (r *runner) write(req catalog.Request, res httpx.Result) error {
 		r.sum.Failed = append(r.sum.Failed, req.ID)
 		status = "ERR"
 	}
+	r.noteRateLimit(req.ID, res.Record)
 	if len(findings) > 0 {
 		r.sum.Personal[req.ID] = findings
 	}
@@ -1255,6 +1264,26 @@ func (r *runner) write(req catalog.Request, res httpx.Result) error {
 	}
 	fmt.Fprintf(r.out, "%-4s %s  %dms\n", status, req.ID, res.Duration.Milliseconds())
 	return nil
+}
+
+// noteRateLimit notes in the summary a response of a rate limit
+// (Throttled, Limited). The caller holds r.mu.
+func (r *runner) noteRateLimit(id string, rec *snapshot.Record) {
+	limited := false
+	for _, h := range rec.Headers {
+		switch h[0] {
+		case "x-ratelimit-limit":
+			if n, err := strconv.Atoi(strings.TrimSpace(h[1])); err == nil && n > 0 {
+				r.sum.Throttled[id] = n
+			}
+			limited = true
+		case "x-ratelimit-remaining", "retry-after":
+			limited = true
+		}
+	}
+	if limited && rec.Status == http.StatusTooManyRequests {
+		r.sum.Limited = append(r.sum.Limited, id)
+	}
 }
 
 // loadTokens reads the token source, then the identities' own sources.

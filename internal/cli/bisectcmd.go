@@ -424,6 +424,11 @@ func testCommit(ctx context.Context, p *config.Project, wt *bisect.Worktree, rep
 		}
 		return bisect.Probe{Skip: "checkout: " + err.Error()}, nil, nil
 	}
+	// The hook may link vendor/ to save an install: every commit would
+	// then run this checkout's code.
+	if err := vendorErr(filepath.Join(wt.Dir, rel)); err != nil {
+		return bisect.Probe{}, nil, err
+	}
 	if err := bisect.Wait(ctx, p.Root, p.Bisect.Ready, env, limitOr(p.Bisect.ReadyTimeout, readyTimeout)); err != nil {
 		if ctx.Err() != nil {
 			return bisect.Probe{}, nil, envErr(errors.New("interrupted"))
@@ -447,6 +452,9 @@ func testCommit(ctx context.Context, p *config.Project, wt *bisect.Worktree, rep
 	}
 	if len(sum.Failed) > 0 {
 		return bisect.Probe{Skip: "no answer to " + listIDs(sum.Failed)}, nil, nil
+	}
+	if ids := limitedIDs(cat, sum); len(ids) > 0 {
+		return bisect.Probe{Skip: "the application's rate limit answered " + listIDs(ids)}, nil, nil
 	}
 	origins, _, err := setOrigins(p, base, set)
 	if err != nil {

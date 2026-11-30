@@ -181,6 +181,9 @@ func CheckPath(path string) error {
 	return nil
 }
 
+// Empty returns a catalog with no requests; it is saved as "requests": [].
+func Empty() *Catalog { return &Catalog{Version: Version, Requests: []Request{}} }
+
 // Load reads and validates a catalog.
 func Load(path string) (*Catalog, error) {
 	raw, err := os.ReadFile(path)

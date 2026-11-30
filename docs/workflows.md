@@ -69,6 +69,9 @@ driftgate setup
 - Settings that name the main worktree's database stop setup (exit 2).
 - An SQLite file is not in git; setup offers to fill the worktree's file from the main pristine data.
 - Carry a ticket's expectations with `driftgate expect --import <file>` ([expect](commands.md#expect)).
+- To review a pull request, keep its base branch in the main worktree and the branch in the worktree.
+- Each worktree runs `composer install`: a `vendor/` linked to another checkout's runs that checkout's code, and capture stops (exit 3).
+- DriftGate does not stand in for services the application calls. Point their addresses at one local stub (WireMock, Mockoon, Prism), so both versions get the same answers.
 
 ## Share a baseline
 
