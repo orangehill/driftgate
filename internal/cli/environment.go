@@ -59,7 +59,7 @@ func environmentNotes(p *config.Project, bm, cm *snapshot.Meta, baseName, curNam
 			}
 			why := "listed after it was made"
 			if side.none {
-				why = "it needs the project key"
+				why = "made without the project key, or before environment was set"
 			}
 			notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s for %s; %s (%s)", label, side.set, listIDs(side.names), again(side.set), why))
 		}

@@ -49,6 +49,9 @@ func showCmd(args []string, out, errOut io.Writer) (int, error) {
 			return 0, err
 		}
 	}
+	if !snapshot.SimpleName(pos[1]) {
+		return 0, configErr("%q is not a request ID", pos[1])
+	}
 	rec, err := set.Record(pos[1])
 	if err != nil {
 		return 0, envErr(err)
@@ -86,15 +89,19 @@ func showCmd(args []string, out, errOut io.Writer) (int, error) {
 }
 
 // writeBody prints a body: indented when it is JSON, as it is when it is
-// text, and its size otherwise.
+// text, and its size otherwise. Each line goes through Printable, so a
+// control character of a response never reaches the terminal.
 func writeBody(out io.Writer, body []byte) {
 	var b bytes.Buffer
 	switch {
 	case json.Indent(&b, body, "", "  ") == nil:
-		fmt.Fprintf(out, "%s\n", b.Bytes())
+		body = b.Bytes()
 	case utf8.Valid(body) && !bytes.ContainsRune(body, 0):
-		fmt.Fprintln(out, report.Printable(string(body)))
 	default:
 		fmt.Fprintf(out, "<%d bytes, not text>\n", len(body))
+		return
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(string(body), "\n"), "\n") {
+		fmt.Fprintln(out, report.Printable(strings.TrimSuffix(line, "\r")))
 	}
 }

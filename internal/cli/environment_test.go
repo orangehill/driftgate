@@ -102,8 +102,8 @@ func TestEnvironmentNotes(t *testing.T) {
 		{"a value seen before", base, meta(both, snapshot.Environment{"api": {"A": {"a2"}, "B": {"b"}}}), ""},
 		{"a new value", base, meta(both, snapshot.Environment{"api": {"A": {"a3"}, "B": {"b"}}}), "the environment of api differs between baseline:local and capture:c in A: drifts may come from it, not from the code"},
 		{"a service one side did not send to", base, meta(map[string]string{"worker": ""}, nil), ""},
-		{"a baseline from before", meta(both, nil), meta(both, snapshot.Environment{"api": {"A": {"a1"}, "B": {"b"}}}), "the environment of api was not recorded in baseline:local for A, B; make the baseline again or rebase it (it needs the project key)"},
-		{"a capture without the key", base, meta(both, nil), "the environment of api was not recorded in capture:c for A, B; capture again (it needs the project key)"},
+		{"a baseline from before", meta(both, nil), meta(both, snapshot.Environment{"api": {"A": {"a1"}, "B": {"b"}}}), "the environment of api was not recorded in baseline:local for A, B; make the baseline again or rebase it (made without the project key, or before environment was set)"},
+		{"a capture without the key", base, meta(both, nil), "the environment of api was not recorded in capture:c for A, B; capture again (made without the project key, or before environment was set)"},
 		{"a NAME listed later", meta(both, snapshot.Environment{"api": {"A": {"a1"}}}), meta(both, snapshot.Environment{"api": {"A": {"a1"}, "B": {"b"}}}), "the environment of api was not recorded in baseline:local for B; make the baseline again or rebase it (listed after it was made)"},
 	} {
 		got := strings.Join(environmentNotes(p, c.base, c.cur, "baseline:local", "capture:c"), "\n")

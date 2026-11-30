@@ -72,3 +72,16 @@ func TestCompareSaysWhenMade(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 }
+
+// TestWriteBody: JSON is indented, text keeps its lines, and a control
+// character of a response is shown escaped.
+func TestWriteBody(t *testing.T) {
+	var b strings.Builder
+	writeBody(&b, []byte("line one\n\x1b[31mred\x1b[0m\n"))
+	writeBody(&b, []byte("{\"a\":\"\u009b\"}"))
+	writeBody(&b, []byte{0xff, 0x00})
+	want := "line one\n\\u001b[31mred\\u001b[0m\n{\n  \"a\": \"\\u009b\"\n}\n<2 bytes, not text>\n"
+	if b.String() != want {
+		t.Errorf("%q\nwant %q", b.String(), want)
+	}
+}
