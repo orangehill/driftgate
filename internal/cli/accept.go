@@ -502,18 +502,19 @@ func applyAccept(base, cur *snapshot.Set, ids []string, a baseline.Acceptance) e
 				return err
 			}
 		}
-		if err := addRoots(work, cur); err != nil {
+		if err := mergeMeta(work, cur); err != nil {
 			return err
 		}
 		return setRowKey(work, rowKey, carries)
 	})
 }
 
-// addRoots adds the project folders cur was captured in to the baseline's
+// mergeMeta adds the project folders cur was captured in to the baseline's
 // (meta.json roots): an accepted body of another checkout names that
 // checkout's folder, which a later comparison must take as the project's
-// too.
-func addRoots(work, cur *snapshot.Set) error {
+// too. The capture's environment values join the baseline's as well
+// (mergeEnvironment).
+func mergeMeta(work, cur *snapshot.Set) error {
 	bm, err := work.Meta()
 	if err != nil || bm == nil {
 		return err
@@ -528,7 +529,8 @@ func addRoots(work, cur *snapshot.Set) error {
 			roots = append(roots, r)
 		}
 	}
-	if len(roots) == len(bm.Roots) {
+	changed := mergeEnvironment(bm, cm)
+	if len(roots) == len(bm.Roots) && !changed {
 		return nil
 	}
 	bm.Roots = roots

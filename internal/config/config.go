@@ -459,6 +459,12 @@ type Target struct {
 	// (a timeout, a reset connection, a 5xx status) is sent again; unset
 	// is DefaultRetry, 0 none (Retries).
 	Retry *int `yaml:"retry,omitempty"`
+	// Environment asks the running application for the environment it
+	// answers with, as NAME=value lines. A capture keeps keyed names of
+	// the values, never the values; a comparison names the NAMEs that
+	// differ, so drift from another environment is not taken for the
+	// code's.
+	Environment *Command `yaml:"environment,omitempty"`
 }
 
 // Allow is the target's allow-list (allow_hosts; anyHost lifts it), with
@@ -1023,6 +1029,9 @@ func newProject(c Config, root, mode string) (*Project, error) {
 		}
 		if t.Concurrency < 0 && !t.Concurrency.Auto() {
 			return nil, fmt.Errorf("%s: %s.concurrency must not be negative", FileName, where)
+		}
+		if t.Environment != nil && t.Environment.validate() != nil {
+			return nil, fmt.Errorf("%s: %s.environment must not be empty", FileName, where)
 		}
 		if t.Retry != nil && (*t.Retry < 0 || *t.Retry > MaxRetry) {
 			return nil, fmt.Errorf("%s: %s.retry must be from 0 (no retry) to %d", FileName, where, MaxRetry)

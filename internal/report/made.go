@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -32,3 +33,6 @@ func span(d time.Duration) string {
 	}
 	return plural(int(d.Round(24*time.Hour)/(24*time.Hour)), "day")
 }
+
+// EnvironmentNote is the notes on the compared sets' environments, as one.
+func (r *Report) EnvironmentNote() string { return strings.Join(r.Environment, "; ") }

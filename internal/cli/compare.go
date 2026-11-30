@@ -326,6 +326,10 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 	if err != nil {
 		return stop(envErr(err))
 	}
+	envNotes, err := environmentNotes(p, namedSet{base, baseName}, namedSet{cur, curName})
+	if err != nil {
+		return stop(envErr(err))
+	}
 	if err := rowValuesKey(namedSet{base, baseName}, namedSet{cur, curName}); err != nil {
 		return stop(err)
 	}
@@ -426,6 +430,7 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 		}
 		r.Level, r.Mode, r.Created = p.Level.String(), p.Mode, time.Now().UTC().Format(time.RFC3339)
 		r.AgainstCreated, r.TagCreated = created[0], created[1]
+		r.Environment = envNotes
 		r.SkipPrivate = o.skipPrivate
 		r.Origins = notes
 		r.UnusedRules = unusedRules(allow, allow.Unused(o.only != "" || o.someTargets))

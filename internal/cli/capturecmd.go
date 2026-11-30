@@ -228,6 +228,11 @@ func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, al
 		if err != nil {
 			return 0, err
 		}
+		if volatile, err := environmentRepeat(out, p, tags); err != nil {
+			return 0, err
+		} else if volatile {
+			c = max(c, ExitDrift)
+		}
 		code = max(code, c)
 		if c == ExitClean {
 			// What the runs learned of the values of tracked rows, then

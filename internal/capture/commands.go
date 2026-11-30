@@ -48,6 +48,13 @@ func checkAllCommands(p *config.Project, all []catalog.Request, units []unit) er
 	if err := checkCommands(p, "prepare", p.Prepare); err != nil {
 		return err
 	}
+	for name, t := range p.Services() {
+		if t.Environment != nil {
+			if err := checkCommands(p, "environment of "+ServiceName(name), []config.Command{*t.Environment}); err != nil {
+				return err
+			}
+		}
+	}
 	if len(units) > 0 {
 		for _, g := range p.Guards {
 			if err := checkCommands(p, fmt.Sprintf("guard %q", g.Name), []config.Command{g.Command}); err != nil {
