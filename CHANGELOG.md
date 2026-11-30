@@ -10,9 +10,9 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ### Added
 
-- `driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. A private body is shown only with `--show-private`.
-- `compare`, `run` and the pull-request comment say when the compared set was made and how far from the other ("capture:new was made 2026-11-30 11:40 UTC, 2 days after capture:old"), so a capture left over from an earlier attempt shows.
-- `target.environment` reads the listed NAMEs from the running application's environment. A capture keeps no values, and a comparison with drift names the NAMEs that differ, so drift from a stale server environment is not taken for the code's.
+- `driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. A private body is shown only with `--show-private`. ([#72](https://github.com/orangehill/driftgate/pull/72))
+- `compare`, `run` and the pull-request comment say when the compared set was made and how far from the other ("capture:new was made 2026-11-30 11:40 UTC, 2 days after capture:old"), so a capture left over from an earlier attempt shows. ([#72](https://github.com/orangehill/driftgate/pull/72))
+- `target.environment` reads the listed NAMEs from the running application's environment. A capture keeps no values, and a comparison with drift names the NAMEs that differ, so drift from a stale server environment is not taken for the code's. ([#72](https://github.com/orangehill/driftgate/pull/72))
 
 ### Fixed
 
