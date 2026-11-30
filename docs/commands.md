@@ -66,15 +66,13 @@ Finds the routes of the application and compares them with the route inventory. 
 Generates catalog requests for routes that hand-written and imported requests do not cover. Without a catalog file it starts from an empty one.
 | Flag | Meaning |
 |---|---|
-| `--write`, `--target <service>` | [common flags](#common-flags); `--write` not with `--check` |
-| `--check`, `--all` | exit 1 when the catalog is stale; generate for every route, also covered ones |
+| `--write`, `--target <service>`, `--check`, `--all` | [common flags](#common-flags); `--check`: exit 1 when the catalog is stale, not with `--write`; `--all`: every route, also covered ones |
 
 ## coverage
 Lists the routes without a request that succeeds. Exit 1 when there are any.
 | Flag | Meaning |
 |---|---|
-| `--format text\|json`, `--target <service>` | [common flags](#common-flags) |
-| `--baseline <name>` | the baseline whose answers decide success; `none`: the catalog alone |
+| `--format text\|json`, `--target <service>`, `--baseline <name>` | [common flags](#common-flags); `--baseline`: whose answers decide success, `none`: the catalog alone |
 
 ## har import
 `driftgate har import <file.har>` adds the requests of a browser's HAR file to the catalog.
@@ -117,8 +115,7 @@ A recording proxy on `127.0.0.1`. Use the application through it, and it propose
 The last comparison again, such as for a pull-request comment. It exits 0 after drift too.
 | Flag | Meaning |
 |---|---|
-| `--format text\|json\|junit\|markdown`, `--max-drifts N` | [common flags](#common-flags) |
-| `--exit-code` | exit as `compare` did: 1 on drift, 3 when incomplete |
+| `--format text\|json\|junit\|markdown`, `--max-drifts N`, `--exit-code` | [common flags](#common-flags); `--exit-code`: exit as `compare` did, 1 on drift, 3 when incomplete |
 
 ## allowlist check
 Checks the allowlist without capturing: rules that reach nothing, and rules too broad or shadowed. Exit 1 on findings.
@@ -133,7 +130,7 @@ Lists the drift groups of the last comparison, with the `accept` command for eac
 | `--group N`, `--show-private` | show one group with every request it touches; [common flags](#common-flags) |
 
 ## show
-`driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. It writes nothing.
+`driftgate show <tag> <request>` prints one stored response: its record, then its body.
 | Flag | Meaning |
 |---|---|
 | `--show-private` | [common flags](#common-flags); without it a private body is only named |
@@ -198,8 +195,7 @@ Checks an output of `data anonymize` for personal values. Exit 1 when it finds a
 `driftgate baselines rebase <name>` makes a capture the content of a baseline, such as after a merge. Make the capture with `--repeat 2`; a capture made once is refused.
 | Flag | Meaning |
 |---|---|
-| `--from <tag>`, `--reason "…"` | required: the capture, and why |
-| `--ref <ticket>`, `--allow-freeze` | a ticket or link; rebase in mode `freeze` too |
+| `--from <tag>`, `--reason "…"`, `--ref <ticket>`, `--allow-freeze` | required: the capture, and why; a ticket or link; rebase in mode `freeze` too |
 
 ## key create
 Creates the project key: `.driftgate/key` with `baselines: local`, the macOS Keychain with `git` ([key](security.md#the-project-key)).
