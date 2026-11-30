@@ -28,7 +28,7 @@ const laravelHeaders = `  - name: x-ratelimit-remaining
 `
 
 // fallbackPerMinute spaces the requests of a limit that names no number:
-// under Laravel's default throttle:60,1.
+// below Laravel's default throttle:60,1.
 const fallbackPerMinute = 50
 
 // limitedIDs are the requests a rate limit of the application answered
@@ -53,11 +53,9 @@ type rateRule struct {
 	limit     int
 }
 
-// rateRules proposes a rule for each service with limited requests (ids).
-// The limit counts every request it covers, those it still let through
-// too: the rule covers the paths of all responses that carry its limit,
-// or of the limited ones when none did, and spaces them at 90% of the
-// smallest limit.
+// rateRules proposes one rule per service with limited requests (ids): it
+// covers the paths of every response with the limit's header (only the
+// limited ones when none had it), at 90% of the smallest limit.
 func rateRules(p *config.Project, byID map[string]catalog.Request, sum *capture.Summary, ids []string) map[string]rateRule {
 	paths := map[string][]string{}
 	limit := map[string]int{}
@@ -118,7 +116,7 @@ func limitedReport(errOut io.Writer, p *config.Project, cat *catalog.Catalog, su
 		}
 		why := "below the application's limit a minute"
 		if r.limit > 0 {
-			why = fmt.Sprintf("90%% of the application's limit of %d a minute", r.limit)
+			why = fmt.Sprintf("90%% of the application's limit of %d, if that is a minute's", r.limit)
 		}
 		fmt.Fprintf(errOut, "%s  rate_limits:\n%s    - match: %q\n%s      per_minute: %d   # %s\n", indent, indent, r.match, indent, r.perMinute, why)
 	}

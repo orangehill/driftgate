@@ -6,11 +6,13 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -472,6 +474,17 @@ func (t Target) Allow(anyHost bool) (*httpx.Allow, error) {
 		return nil, err
 	}
 	return a, nil
+}
+
+// Local reports a target this machine serves: its base_url (or connect_to)
+// leads to localhost or a private address, whatever allow_hosts adds.
+func (t Target) Local(ctx context.Context) bool {
+	a, err := httpx.NewAllow(nil, false)
+	if err != nil || a.ConnectTo(t.BaseURL, t.ConnectTo) != nil {
+		return false
+	}
+	u, err := url.Parse(t.BaseURL)
+	return err == nil && a.Check(ctx, u.Hostname()) == nil
 }
 
 // DefaultRetry is the retry of a target that sets none: once. A response

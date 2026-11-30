@@ -58,7 +58,8 @@ const bisectCatalog = `{"version":1,"requests":[
 
 // bisectApp serves the application of whichever checkout the control file
 // names: its responses are the files under app/ there, and its version
-// header comes from app/version. The checkout hook writes the control file,
+// header comes from app/version; app/limited makes a spent rate limit
+// answer every request. The checkout hook writes the control file,
 // as a real hook would restart the application from the worktree.
 func bisectApp(t *testing.T, control string) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +73,11 @@ func bisectApp(t *testing.T, control string) *httptest.Server {
 			if _, err := os.Stat(app); err != nil {
 				http.Error(w, "starting", http.StatusServiceUnavailable)
 			}
+			return
+		}
+		if _, err := os.Stat(filepath.Join(app, "limited")); err == nil {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			http.Error(w, "Too Many Attempts.", http.StatusTooManyRequests)
 			return
 		}
 		body, err := os.ReadFile(filepath.Join(app, strings.TrimPrefix(r.URL.Path, "/api/")+".json"))
@@ -434,5 +440,54 @@ bisect:
 	code, out, errOut := runCLI(t, "bisect", good[:10], "HEAD", "--config", cfg)
 	if code != ExitEnv || !strings.Contains(errOut, "Composer would run that folder's code") {
 		t.Fatalf("bisect: %d\n%s\n%s", code, out, errOut)
+	}
+}
+
+// TestBisectSkipsLimited: a commit the application's rate limit answers is
+// skipped, not taken for good or bad.
+func TestBisectSkipsLimited(t *testing.T) {
+	root, g := bisectEnv(t)
+	dir := g.dir
+	control := filepath.Join(root, "control")
+	write(t, control, dir)
+	srv := bisectApp(t, control)
+	cfg := filepath.Join(dir, "driftgate.yaml")
+	files := map[string]string{
+		"driftgate.yaml": fmt.Sprintf(`version: 1
+project: shop
+mode: evolve
+target:
+  base_url: %s
+bisect:
+  checkout: ["sh", "-c", "printf '%%s' \"$DRIFTGATE_BISECT_DIR\" > %s"]
+  ready: ["curl", "-sf", "%s/ready"]
+  finish: ["sh", "-c", "printf '%%s' \"$DRIFTGATE_BISECT_REPO\" > %s"]
+`, srv.URL, control, srv.URL, control),
+		"driftgate/catalog.json":   bisectCatalog,
+		"driftgate/allowlist.yaml": initAllowlist,
+		"app/news.json":            `{"entries":[]}`,
+		"app/me.json":              `{"user":{"id":7}}`,
+		"app/status.json":          `{"ok":true}`,
+	}
+	for name, content := range files {
+		write(t, filepath.Join(dir, name), content)
+	}
+	if code, out, errOut := runCLI(t, "run", "--config", cfg); code != ExitClean {
+		t.Fatalf("first run: %d\n%s\n%s", code, out, errOut)
+	}
+	good := g.commit("Shop with its first baseline", nil)
+	limited := g.commit("A limit on every route", map[string]string{"app/limited": "x\n"})
+	g.run("rm", "-q", "app/limited")
+	g.commit("Status changes, the limit goes", map[string]string{"app/status.json": `{"ok":false}`})
+	if code, out, errOut := runCLI(t, "run", "--config", cfg); code != ExitDrift {
+		t.Fatalf("run at the bad commit: %d\n%s\n%s", code, out, errOut)
+	}
+	code, out, errOut := runCLI(t, "bisect", good[:10], "HEAD", "--config", cfg, "--format", "json")
+	var res bisectResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("exit %d: %v\n%s\n%s", code, err, out, errOut)
+	}
+	if len(res.Skipped) != 1 || !strings.HasPrefix(limited, res.Skipped[0].Commit) || !strings.Contains(res.Skipped[0].Reason, "rate limit answered") {
+		t.Fatalf("skipped %+v\n%s", res.Skipped, errOut)
 	}
 }

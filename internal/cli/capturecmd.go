@@ -119,11 +119,8 @@ var runGap = time.Second
 // captureSet captures the catalog under tag, repeated as the options say,
 // prints the outcome and returns its exit code.
 func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, allow *allowlist.List, tag string, o captureOptions, out, errOut io.Writer) (int, error) {
-	// A remote service runs its own code, whatever this folder holds.
-	if !o.allowRemote {
-		if err := checkVendor(p); err != nil {
-			return 0, err
-		}
+	if err := checkVendor(ctx, p); err != nil {
+		return 0, err
 	}
 	base, err := p.Baseline(o.baseline)
 	if err != nil {
@@ -215,14 +212,11 @@ func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, al
 		if limited {
 			code = max(code, ExitEnv)
 		}
-		if i == 0 && len(sum.Failed) > 0 {
-			// More runs would only fail the same way.
-			if len(sum.Failed) == sum.Requests {
+		// More runs would only fail the same way.
+		if limited || i == 0 && len(sum.Failed) > 0 {
+			if i == 0 && len(sum.Failed) == sum.Requests {
 				notAnswering(p, errOut)
 			}
-			return code, nil
-		}
-		if limited {
 			return code, nil
 		}
 	}

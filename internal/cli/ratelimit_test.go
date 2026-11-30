@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/orangehill/driftgate/internal/capture"
 	"github.com/orangehill/driftgate/internal/catalog"
@@ -24,6 +26,7 @@ func throttled(t *testing.T, limit int64) string {
 		w.Header().Set("X-RateLimit-Limit", fmt.Sprint(limit))
 		if r.URL.Path == "/api/busy" {
 			w.Header().Set("X-RateLimit-Remaining", "1000")
+			w.Header().Set("Retry-After", "30")
 			w.WriteHeader(http.StatusTooManyRequests)
 			fmt.Fprint(w, `{"message":"resent too soon"}`)
 			return
@@ -123,5 +126,51 @@ func TestPathGlob(t *testing.T) {
 		if got := pathGlob(c.paths); got != c.want {
 			t.Errorf("%v: %q, want %q", c.paths, got, c.want)
 		}
+	}
+}
+
+// TestRunLimitedOnSecondCapture: the first run's second capture is the one
+// the limit answers; no baseline is made.
+func TestRunLimitedOnSecondCapture(t *testing.T) {
+	cfg := throttledProject(t, throttled(t, 3), `
+		{"id":"a","method":"GET","path":"/api/a","storage":"public"},
+		{"id":"b","method":"GET","path":"/api/b","storage":"public"}`)
+	code, out, errOut := runCLI(t, "run", "--config", cfg)
+	if code != ExitEnv || !strings.Contains(errOut, "answered 429 Too Many Requests") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(cfg), "driftgate", "baselines", "local")); err == nil {
+		t.Fatal("a baseline was made")
+	}
+}
+
+// TestCalibrateLimited: a limit that answers the capture at the measured
+// concurrency leaves concurrency: auto undecided instead of reading the
+// 429s as differences.
+func TestCalibrateLimited(t *testing.T) {
+	var inFlight atomic.Int64
+	srv := httptest.NewServer(noDate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer inFlight.Add(-1)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-RateLimit-Limit", "60")
+		if inFlight.Add(1) > 1 {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		time.Sleep(15 * time.Millisecond) // so more at once would be faster
+		w.Header().Set("X-RateLimit-Remaining", "59")
+		fmt.Fprint(w, `{"id":1}`)
+	})))
+	t.Cleanup(srv.Close)
+	var reqs []string
+	for i := 0; i < 20; i++ {
+		reqs = append(reqs, fmt.Sprintf(`{"id":"g%d","method":"GET","path":"/api/g%d","storage":"public"}`, i, i))
+	}
+	cfg := throttledProject(t, srv.URL, strings.Join(reqs, ","))
+	write(t, cfg, fmt.Sprintf("version: 1\nproject: p\nmode: freeze\nlevel: values\ntarget:\n  base_url: %s\n  concurrency: auto\n", srv.URL))
+	code, out, errOut := runCLI(t, "capture", "c", "--config", cfg, "--calibrate", "--repeat", "2")
+	if code != ExitEnv || !strings.Contains(errOut, "concurrency: auto stays undecided. The application's rate limit answered the parallel capture") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 }

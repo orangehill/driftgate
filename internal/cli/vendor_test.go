@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,7 +121,27 @@ func TestCheckVendorPrepareDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkVendor(p); err == nil || !strings.Contains(err.Error(), "run composer install in "+app) {
+	if err := checkVendor(context.Background(), p); err == nil || !strings.Contains(err.Error(), "run composer install in "+app) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// TestCheckVendorRemote: services that all run elsewhere (a staging
+// server) run their own code; the local vendor/ does not matter.
+func TestCheckVendorRemote(t *testing.T) {
+	main := filepath.Join(t.TempDir(), "main")
+	composerTree(t, main, `{}`)
+	root := t.TempDir()
+	write(t, filepath.Join(root, "composer.json"), `{}`)
+	symlink(t, filepath.Join(main, "vendor"), filepath.Join(root, "vendor"))
+	cfg := filepath.Join(root, "driftgate.yaml")
+	write(t, cfg, "version: 1\nproject: p\ntarget:\n  base_url: https://203.0.113.10\n  allow_hosts: [203.0.113.10]\n")
+	t.Setenv("DRIFTGATE_STORE", filepath.Join(t.TempDir(), "store"))
+	p, err := config.Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkVendor(context.Background(), p); err != nil {
+		t.Fatalf("remote service: %v", err)
 	}
 }

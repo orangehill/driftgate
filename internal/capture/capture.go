@@ -116,8 +116,8 @@ type Summary struct {
 	// carries one: the requests a rate limit of the application counts.
 	RateLimit map[string]int
 	// Limited are the requests a spent rate limit answered 429
-	// (x-ratelimit-remaining: 0, or retry-after): the limit's answer, not
-	// the route's. A route's own 429 under a limit not yet spent is not.
+	// (x-ratelimit-remaining: 0): the limit's answer, not the route's. A
+	// route's own 429, with a retry-after of its own, is not.
 	Limited []string
 }
 
@@ -1270,22 +1270,30 @@ func (r *runner) write(req catalog.Request, res httpx.Result) error {
 // noteRateLimit notes in the summary a response of a rate limit
 // (RateLimit, Limited). The caller holds r.mu.
 func (r *runner) noteRateLimit(id string, rec *snapshot.Record) {
+	limit, limited := rateLimit(rec)
+	if limit > 0 {
+		r.sum.RateLimit[id] = limit
+	}
+	if limited {
+		r.sum.Limited = append(r.sum.Limited, id)
+	}
+}
+
+// rateLimit reads a response's x-ratelimit-limit (0: none), and whether a
+// spent limit answered it: 429 with x-ratelimit-remaining: 0.
+func rateLimit(rec *snapshot.Record) (limit int, limited bool) {
 	spent := false
 	for _, h := range rec.Headers {
 		switch v := strings.TrimSpace(h[1]); h[0] {
 		case "x-ratelimit-limit":
 			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				r.sum.RateLimit[id] = n
+				limit = n
 			}
 		case "x-ratelimit-remaining":
 			spent = spent || v == "0"
-		case "retry-after":
-			spent = true
 		}
 	}
-	if spent && rec.Status == http.StatusTooManyRequests {
-		r.sum.Limited = append(r.sum.Limited, id)
-	}
+	return limit, spent && rec.Status == http.StatusTooManyRequests
 }
 
 // loadTokens reads the token source, then the identities' own sources.
