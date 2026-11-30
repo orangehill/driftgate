@@ -278,6 +278,7 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 	unreliable := false          // the capture compared was made with --skip-fingerprint-check
 	var notSent map[string]bool  // requests a read-only capture did not send
 	var baseLeft map[string]bool // requests a read-only set compared against did not send
+	var created [2]string        // when the base and the compared set were made
 	for _, s := range []struct {
 		set  *snapshot.Set
 		name string
@@ -285,6 +286,11 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 		meta, err := s.set.Meta()
 		if err != nil {
 			return 0, envErr(err)
+		}
+		if meta != nil && s.set == base {
+			created[0] = meta.Created
+		} else if meta != nil {
+			created[1] = meta.Created
 		}
 		if meta != nil && meta.Incomplete {
 			return 0, envErr(fmt.Errorf("%s is an incomplete capture (interrupted?); capture it again with --force", s.name))
@@ -419,6 +425,7 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 			r.Baseline = ""
 		}
 		r.Level, r.Mode, r.Created = p.Level.String(), p.Mode, time.Now().UTC().Format(time.RFC3339)
+		r.AgainstCreated, r.TagCreated = created[0], created[1]
 		r.SkipPrivate = o.skipPrivate
 		r.Origins = notes
 		r.UnusedRules = unusedRules(allow, allow.Unused(o.only != "" || o.someTargets))

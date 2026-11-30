@@ -48,3 +48,27 @@ func TestShow(t *testing.T) {
 		t.Errorf("unknown request: exit %d\n%s", code, errOut)
 	}
 }
+
+// TestCompareSaysWhenMade: a comparison of two captures names when the
+// compared one was made and how far from the other.
+func TestCompareSaysWhenMade(t *testing.T) {
+	srv := httptest.NewServer(noDate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":1}`)
+	})))
+	t.Cleanup(srv.Close)
+	root := t.TempDir()
+	cfg := filepath.Join(root, "driftgate.yaml")
+	write(t, cfg, fmt.Sprintf("version: 1\nproject: p\ntarget:\n  base_url: %s\n", srv.URL))
+	write(t, filepath.Join(root, "driftgate", "catalog.json"), `{"version":1,"requests":[{"id":"news","method":"GET","path":"/news","storage":"public"}]}`)
+	t.Setenv("DRIFTGATE_STORE", filepath.Join(t.TempDir(), "store"))
+	for _, tag := range []string{"old", "new"} {
+		if code, out, errOut := runCLI(t, "capture", tag, "--config", cfg); code != ExitClean {
+			t.Fatalf("capture %s: %d\n%s\n%s", tag, code, out, errOut)
+		}
+	}
+	code, out, errOut := runCLI(t, "compare", "new", "--against", "capture:old", "--config", cfg)
+	if code != ExitClean || !strings.Contains(out, "capture:new was made ") || !strings.Contains(out, " after capture:old") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+}
