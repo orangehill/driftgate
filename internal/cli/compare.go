@@ -105,6 +105,19 @@ func loadProject(path string) (*config.Project, *catalog.Catalog, *allowlist.Lis
 	return p, cat, allow, nil
 }
 
+// loadForGenerate reads the catalog generate starts from: a project
+// whose catalog file does not exist yet (a driftgate.yaml written by hand,
+// without init) starts from an empty one, which generate --write creates.
+// Every other command keeps the error: a misspelled layout path must not
+// read as a catalog without requests.
+func loadForGenerate(p *config.Project) (*catalog.Catalog, error) {
+	if _, err := os.Stat(p.Layout.Catalog); errors.Is(err, os.ErrNotExist) {
+		return catalog.Empty(), nil
+	}
+	cat, _, err := loadFiles(p)
+	return cat, err
+}
+
 // loadFiles reads the catalog and the allowlist of a loaded project.
 func loadFiles(p *config.Project) (*catalog.Catalog, *allowlist.List, error) {
 	cat, err := catalog.Load(p.Layout.Catalog)

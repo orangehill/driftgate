@@ -221,7 +221,7 @@ func runRoutes(ctx context.Context, p *config.Project, sel selection, first bool
 	code = max(code, c)
 
 	step("generate")
-	whole, _, err := loadFiles(p)
+	whole, err := loadForGenerate(p)
 	if err != nil {
 		return 0, nil, none, err
 	}

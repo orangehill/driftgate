@@ -290,10 +290,7 @@ func bisectCmd(args []string, out, errOut io.Writer) (int, error) {
 // and the requests that drift in them (--only narrows those). Without one,
 // --only names the requests and the groups are found at the bad commit.
 func chooseChase(p *config.Project, cat *catalog.Catalog, groupArgs []string, only, baselineName string, withExpected bool) (*chase, error) {
-	byID := map[string]catalog.Request{}
-	for _, r := range cat.Requests {
-		byID[r.ID] = r
-	}
+	byID := cat.ByID()
 	path, err := lastReport(p)
 	if err != nil {
 		return nil, failed(err)
@@ -424,6 +421,12 @@ func testCommit(ctx context.Context, p *config.Project, wt *bisect.Worktree, rep
 		}
 		return bisect.Probe{Skip: "checkout: " + err.Error()}, nil, nil
 	}
+	// The hook may link vendor/ to save an install: every commit would
+	// then run this checkout's code. Only the commit's project folder is
+	// checked: prepare's folders resolve in this checkout, not the commit's.
+	if err := vendorErr(filepath.Join(wt.Dir, rel)); err != nil {
+		return bisect.Probe{}, nil, err
+	}
 	if err := bisect.Wait(ctx, p.Root, p.Bisect.Ready, env, limitOr(p.Bisect.ReadyTimeout, readyTimeout)); err != nil {
 		if ctx.Err() != nil {
 			return bisect.Probe{}, nil, envErr(errors.New("interrupted"))
@@ -447,6 +450,9 @@ func testCommit(ctx context.Context, p *config.Project, wt *bisect.Worktree, rep
 	}
 	if len(sum.Failed) > 0 {
 		return bisect.Probe{Skip: "no answer to " + listIDs(sum.Failed)}, nil, nil
+	}
+	if ids := limitedIDs(cat.ByID(), sum); len(ids) > 0 {
+		return bisect.Probe{Skip: "the application's rate limit answered " + listIDs(ids)}, nil, nil
 	}
 	origins, _, err := setOrigins(p, base, set)
 	if err != nil {

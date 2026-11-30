@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/orangehill/driftgate/internal/baseline"
-	"github.com/orangehill/driftgate/internal/catalog"
 	"github.com/orangehill/driftgate/internal/compare"
 	"github.com/orangehill/driftgate/internal/config"
 	"github.com/orangehill/driftgate/internal/report"
@@ -327,10 +326,7 @@ func showPrivateValues(p *config.Project, cfg string, r *report.Report) (why str
 			return s.name + " changed since the comparison; run driftgate compare again", nil
 		}
 	}
-	reqs := map[string]catalog.Request{}
-	for _, req := range cat.Requests {
-		reqs[req.ID] = req
-	}
+	reqs := cat.ByID()
 	var ids []string
 	for _, res := range r.Results {
 		if res.Outcome == report.Drift {

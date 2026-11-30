@@ -63,7 +63,7 @@ Finds the routes of the application and compares them with the route inventory. 
 | `--write`, `--target <service>` | [common flags](#common-flags) |
 
 ## generate
-Generates catalog requests for routes that hand-written and imported requests do not cover.
+Generates catalog requests for routes that hand-written and imported requests do not cover. Without a catalog file it starts from an empty one.
 | Flag | Meaning |
 |---|---|
 | `--write`, `--target <service>` | [common flags](#common-flags); `--write` not with `--check` |
