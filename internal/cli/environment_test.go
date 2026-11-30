@@ -57,10 +57,11 @@ func TestEnvironmentDiffers(t *testing.T) {
 	env := filepath.Join(root, "env.txt")
 	write(t, env, "APP_ENV=local\nUPSTREAM_URL=http://stub-one\n"+pemLine+"\n")
 	runCLI(t, "capture", "old", "--config", cfg)
-	write(t, env, "APP_ENV=local\nUPSTREAM_URL=http://stub-two\n"+pemLine+"\n")
+	// APP_ENV is gone from the server: absent is a value of its own.
+	write(t, env, "UPSTREAM_URL=http://stub-two\n"+pemLine+"\n")
 	runCLI(t, "capture", "new", "--config", cfg)
 	code, out, errOut := runCLI(t, "compare", "new", "--against", "capture:old", "--config", cfg)
-	if code != ExitDrift || !strings.Contains(out, "the environment of the service differs between capture:old and capture:new in UPSTREAM_URL") || strings.Contains(out, "APP_ENV") {
+	if code != ExitDrift || !strings.Contains(out, "the environment of the service differs between capture:old and capture:new in APP_ENV, UPSTREAM_URL") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	_, md, _ := runCLI(t, "report", "--format", "markdown", "--config", cfg)
@@ -72,7 +73,7 @@ func TestEnvironmentDiffers(t *testing.T) {
 	set, _ := p.Capture("new")
 	meta, _ := os.ReadFile(filepath.Join(set.Dir, "meta.json"))
 	for what, text := range map[string]string{"meta": string(meta), "markdown": md, "json": js} {
-		if strings.Contains(text, "local\"") || strings.Contains(text, "MIIEvQ") || !strings.Contains(text, "UPSTREAM") {
+		if strings.Contains(text, "local\"") || strings.Contains(text, "MIIEvQ") || !strings.Contains(text, "UPSTREAM") || what == "meta" && strings.Contains(text, "stub") {
 			t.Errorf("%s holds a value or an unlisted line, or not the NAME:\n%s", what, text)
 		}
 	}
@@ -103,6 +104,7 @@ func TestEnvironmentNotes(t *testing.T) {
 		{"a service one side did not send to", base, meta(map[string]string{"worker": ""}, nil), ""},
 		{"a baseline from before", meta(both, nil), meta(both, snapshot.Environment{"api": {"A": {"a1"}, "B": {"b"}}}), "the environment of api was not recorded in baseline:local for A, B; make the baseline again or rebase it (it needs the project key)"},
 		{"a capture without the key", base, meta(both, nil), "the environment of api was not recorded in capture:c for A, B; capture again (it needs the project key)"},
+		{"a NAME listed later", meta(both, snapshot.Environment{"api": {"A": {"a1"}}}), meta(both, snapshot.Environment{"api": {"A": {"a1"}, "B": {"b"}}}), "the environment of api was not recorded in baseline:local for B; make the baseline again or rebase it (listed after it was made)"},
 	} {
 		got := strings.Join(environmentNotes(p, c.base, c.cur, "baseline:local", "capture:c"), "\n")
 		if got != c.want {

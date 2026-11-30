@@ -440,7 +440,8 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 		if r.Drifted > 0 {
 			r.Environment = envNotes // they explain drifts
 		}
-		r.Partial = o.only != "" || o.someTargets
+		// Part of the catalog: --only, --target, or a read-only side.
+		r.Partial = o.only != "" || o.someTargets || notSent != nil || baseLeft != nil
 		r.SkipPrivate = o.skipPrivate
 		r.Origins = notes
 		r.UnusedRules = unusedRules(allow, allow.Unused(o.only != "" || o.someTargets))

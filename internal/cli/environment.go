@@ -52,10 +52,16 @@ func environmentNotes(p *config.Project, bm, cm *snapshot.Meta, baseName, curNam
 		for _, side := range []struct {
 			names []string
 			set   string
-		}{{noBase, baseName}, {noCur, curName}} {
-			if len(side.names) > 0 {
-				notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s for %s; %s (it needs the project key)", label, side.set, listIDs(side.names), again(side.set)))
+			none  bool
+		}{{noBase, baseName, b == nil}, {noCur, curName, c == nil}} {
+			if len(side.names) == 0 {
+				continue
 			}
+			why := "listed after it was made"
+			if side.none {
+				why = "it needs the project key"
+			}
+			notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s for %s; %s (%s)", label, side.set, listIDs(side.names), again(side.set), why))
 		}
 	}
 	return notes
@@ -103,7 +109,7 @@ func environmentRepeat(out io.Writer, p *config.Project, tags []string) (bool, e
 	}
 	for _, s := range slices.Sorted(maps.Keys(volatile)) {
 		sort.Strings(volatile[s])
-		fmt.Fprintf(out, "\nthe environment of %s changed between the runs in %s: leave %s out of its environment command\n",
+		fmt.Fprintf(out, "\nthe environment of %s changed between the runs in %s: leave %s out of environment.names\n",
 			config.ServiceLabel(s), listIDs(volatile[s]), plural(len(volatile[s]), "it", "them"))
 	}
 	return len(volatile) > 0, nil
@@ -118,7 +124,7 @@ func mergeEnvironment(bm, cm *snapshot.Meta) bool {
 	}
 	changed := false
 	if bm.Environment == nil {
-		bm.Environment, bm.EnvironmentKey = map[string]map[string][]string{}, cm.EnvironmentKey
+		bm.Environment, bm.EnvironmentKey = snapshot.Environment{}, cm.EnvironmentKey
 	}
 	for s, names := range cm.Environment {
 		if bm.Environment[s] == nil {

@@ -240,8 +240,8 @@ func acceptable(res report.Result) bool {
 // acceptsAll reports that accepting ids leaves no drift of the last
 // comparison open, and that it compared the whole catalog: only then is
 // the capture's environment the baseline's (a drift still open may come
-// from it). Expected drifts the code explains; a result that cannot be
-// accepted (a failed request) does not count.
+// from it). A failed request is a drift too; expected drifts the code
+// explains.
 func acceptsAll(r *report.Report, ids []string) bool {
 	if r.Partial || len(r.PrivateMissing) > 0 {
 		return false

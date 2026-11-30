@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/orangehill/driftgate/internal/config"
 	"github.com/orangehill/driftgate/internal/secret"
@@ -86,7 +87,7 @@ func readEnvironment(out []byte, listed []string) (map[string]string, error) {
 		values[string(n)] = string(v)
 	}
 	if len(values) == 0 {
-		return nil, fmt.Errorf("the output holds none of the names %v", listed)
+		return nil, fmt.Errorf("the output holds none of the names %s", strings.Join(listed, ", "))
 	}
 	for _, n := range listed {
 		if _, ok := values[n]; !ok {

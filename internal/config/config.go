@@ -494,8 +494,11 @@ func (e Environment) validate() error {
 	}
 	seen := map[string]bool{}
 	for _, n := range e.Names {
-		if !envName.MatchString(n) || seen[n] {
-			return fmt.Errorf("names: %q is not a NAME, or is listed twice", n)
+		if !envName.MatchString(n) {
+			return fmt.Errorf("names: %q is not a NAME (letters, digits, _)", n)
+		}
+		if seen[n] {
+			return fmt.Errorf("names: %q is listed twice", n)
 		}
 		seen[n] = true
 	}

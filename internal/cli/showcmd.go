@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/orangehill/driftgate/internal/config"
+	"github.com/orangehill/driftgate/internal/report"
 	"github.com/orangehill/driftgate/internal/snapshot"
 )
 
@@ -92,7 +93,7 @@ func writeBody(out io.Writer, body []byte) {
 	case json.Indent(&b, body, "", "  ") == nil:
 		fmt.Fprintf(out, "%s\n", b.Bytes())
 	case utf8.Valid(body) && !bytes.ContainsRune(body, 0):
-		fmt.Fprintf(out, "%s\n", body)
+		fmt.Fprintln(out, report.Printable(string(body)))
 	default:
 		fmt.Fprintf(out, "<%d bytes, not text>\n", len(body))
 	}
