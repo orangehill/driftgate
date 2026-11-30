@@ -8,6 +8,20 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
+### Added
+
+- `driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. A private body is shown only with `--show-private`. ([#72](https://github.com/orangehill/driftgate/pull/72))
+- `compare`, `run` and the pull-request comment say when the compared set was made and how far from the other ("capture:new was made 2026-11-30 11:40 UTC, 2 days after capture:old"), so a capture left over from an earlier attempt shows. ([#72](https://github.com/orangehill/driftgate/pull/72))
+- `target.environment` reads the listed NAMEs from the running application's environment. A capture keeps no values, and a comparison with drift names the NAMEs that differ, so drift from a stale server environment is not taken for the code's. ([#72](https://github.com/orangehill/driftgate/pull/72))
+
+### Fixed
+
+- A capture answered by the application's own spent rate limit (a 429 with `x-ratelimit-remaining: 0`, as from Laravel's `throttle:api`) no longer becomes a baseline of 429s. It stops with exit 3, names the requests and proposes the `target.rate_limits` that spaces them; `bisect` skips such a commit. A route's own 429, or one a request with `repeat:` meant to reach, is still kept. ([#71](https://github.com/orangehill/driftgate/pull/71))
+- A Composer project whose `vendor/` links to another checkout's, such as a worktree that links it to skip an install, no longer compares that checkout's code with itself: capture and `bisect` stop with exit 3 and say to run `composer install`. ([#71](https://github.com/orangehill/driftgate/pull/71))
+- `generate` and the first `run` work on a project without a catalog file, such as one whose `driftgate.yaml` was written by hand: they start from an empty catalog. Other commands still report the missing file. ([#71](https://github.com/orangehill/driftgate/pull/71))
+
 ## [1.1.0] - 2026-11-15
 
 ### Upgrading
@@ -158,7 +172,8 @@ versioning. Read **Upgrading** before you update an existing project.
 
 - First public release.
 
-[Unreleased]: https://github.com/orangehill/driftgate/compare/v1.1.0...development
+[Unreleased]: https://github.com/orangehill/driftgate/compare/v1.2.0...development
+[1.2.0]: https://github.com/orangehill/driftgate/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/orangehill/driftgate/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/orangehill/driftgate/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/orangehill/driftgate/releases/tag/v1.0.1

@@ -72,10 +72,7 @@ func locateGroups(p *config.Project, cat *catalog.Catalog, r *report.Report) {
 	for i := range inv.Routes {
 		inv.Routes[i].Target = p.Canonical(inv.Routes[i].Target)
 	}
-	byID := map[string]catalog.Request{}
-	for _, req := range cat.Requests {
-		byID[req.ID] = req
-	}
+	byID := cat.ByID()
 	r.Locate(func(id string) *report.Location {
 		req, ok := byID[id]
 		if !ok {

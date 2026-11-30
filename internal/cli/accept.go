@@ -237,6 +237,23 @@ func acceptable(res report.Result) bool {
 	return res.Outcome == report.Drift || (res.Outcome == report.Skipped && res.Note == "no baseline")
 }
 
+// acceptsAll reports that accepting ids leaves no drift of the last
+// comparison open, and that it compared the whole catalog: only then is
+// the capture's environment the baseline's (a drift still open may come
+// from it). A failed request is a drift too; expected drifts the code
+// explains.
+func acceptsAll(r *report.Report, ids []string) bool {
+	if r.Partial || len(r.PrivateMissing) > 0 {
+		return false
+	}
+	for _, res := range r.Results {
+		if acceptable(res) && res.Expected == nil && !slices.Contains(r.Accepted, res.ID) && !slices.Contains(ids, res.ID) {
+			return false
+		}
+	}
+	return true
+}
+
 // acceptPick is what a selection takes from the last comparison.
 type acceptPick struct {
 	ids  []string // whole requests, sorted
@@ -374,7 +391,7 @@ func acceptCmd(args []string, out io.Writer) (int, error) {
 	if err != nil {
 		return 0, expectErr(p, r.Baseline, err)
 	}
-	if err := applyAccept(base, cur, sel.ids, a); err != nil {
+	if err := applyAccept(base, cur, sel.ids, a, acceptsAll(r, sel.ids)); err != nil {
 		return 0, err
 	}
 
@@ -457,7 +474,7 @@ func interrupted(p *config.Project, out io.Writer) error {
 // applyAccept copies the records of the accepted requests from the capture
 // into the baseline, with their bodies: public ones into the baseline,
 // private ones (already there) stay in the local store, named by their ref.
-func applyAccept(base, cur *snapshot.Set, ids []string, a baseline.Acceptance) error {
+func applyAccept(base, cur *snapshot.Set, ids []string, a baseline.Acceptance, withEnv bool) error {
 	// A capture two runs agreed on (capture --repeat) learned the values
 	// of tracked rows itself; one made once learned nothing.
 	meta, err := cur.Meta()
@@ -502,18 +519,19 @@ func applyAccept(base, cur *snapshot.Set, ids []string, a baseline.Acceptance) e
 				return err
 			}
 		}
-		if err := addRoots(work, cur); err != nil {
+		if err := mergeMeta(work, cur, withEnv); err != nil {
 			return err
 		}
 		return setRowKey(work, rowKey, carries)
 	})
 }
 
-// addRoots adds the project folders cur was captured in to the baseline's
+// mergeMeta adds the project folders cur was captured in to the baseline's
 // (meta.json roots): an accepted body of another checkout names that
 // checkout's folder, which a later comparison must take as the project's
-// too.
-func addRoots(work, cur *snapshot.Set) error {
+// too. With withEnv the capture's environment values join the baseline's
+// as well (mergeEnvironment).
+func mergeMeta(work, cur *snapshot.Set, withEnv bool) error {
 	bm, err := work.Meta()
 	if err != nil || bm == nil {
 		return err
@@ -528,7 +546,8 @@ func addRoots(work, cur *snapshot.Set) error {
 			roots = append(roots, r)
 		}
 	}
-	if len(roots) == len(bm.Roots) {
+	changed := withEnv && mergeEnvironment(bm, cm)
+	if len(roots) == len(bm.Roots) && !changed {
 		return nil
 	}
 	bm.Roots = roots

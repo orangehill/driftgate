@@ -331,6 +331,15 @@ func (c Config) AllowHostLists() [][]string {
 	return out
 }
 
+// ServiceLabel names a service in a message: "the service" for the only
+// one, whose name is empty.
+func ServiceLabel(name string) string {
+	if name == "" {
+		return "the service"
+	}
+	return name
+}
+
 // TargetNames lists the services in name order.
 func (c Config) TargetNames() []string {
 	var out []string
@@ -459,6 +468,41 @@ type Target struct {
 	// (a timeout, a reset connection, a 5xx status) is sent again; unset
 	// is DefaultRetry, 0 none (Retries).
 	Retry *int `yaml:"retry,omitempty"`
+	// Environment asks the running application for the environment it
+	// answers with. A capture keeps keyed names of the listed values,
+	// never the values; a comparison names the NAMEs that differ, so drift
+	// from another environment is not taken for the code's.
+	Environment *Environment `yaml:"environment,omitempty"`
+}
+
+// Environment is a command whose output holds NAME=value records (lines,
+// or NUL-separated as /proc/<pid>/environ), and the NAMEs to read from it.
+// Only listed NAMEs are read: nothing else of the output is kept.
+type Environment struct {
+	Command Command  `yaml:"command"`
+	Names   []string `yaml:"names"`
+}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func (e Environment) validate() error {
+	if e.Command.validate() != nil {
+		return errors.New("needs command")
+	}
+	if len(e.Names) == 0 {
+		return errors.New("needs names: the NAMEs to compare")
+	}
+	seen := map[string]bool{}
+	for _, n := range e.Names {
+		if !envName.MatchString(n) {
+			return fmt.Errorf("names: %q is not a NAME (letters, digits, _)", n)
+		}
+		if seen[n] {
+			return fmt.Errorf("names: %q is listed twice", n)
+		}
+		seen[n] = true
+	}
+	return nil
 }
 
 // Allow is the target's allow-list (allow_hosts; anyHost lifts it), with
@@ -1023,6 +1067,11 @@ func newProject(c Config, root, mode string) (*Project, error) {
 		}
 		if t.Concurrency < 0 && !t.Concurrency.Auto() {
 			return nil, fmt.Errorf("%s: %s.concurrency must not be negative", FileName, where)
+		}
+		if t.Environment != nil {
+			if err := t.Environment.validate(); err != nil {
+				return nil, fmt.Errorf("%s: %s.environment %w", FileName, where, err)
+			}
 		}
 		if t.Retry != nil && (*t.Retry < 0 || *t.Retry > MaxRetry) {
 			return nil, fmt.Errorf("%s: %s.retry must be from 0 (no retry) to %d", FileName, where, MaxRetry)

@@ -285,7 +285,11 @@ func generateCmd(args []string, out, errOut io.Writer) (int, error) {
 	if *write && *check {
 		return 0, configErr("--write and --check exclude each other")
 	}
-	p, whole, _, err := loadProject(*cfg)
+	p, err := config.Load(*cfg)
+	if err != nil {
+		return 0, configErr("%v", err)
+	}
+	whole, err := loadForGenerate(p)
 	if err != nil {
 		return 0, err
 	}

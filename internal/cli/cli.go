@@ -145,6 +145,8 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 		code, err = coverageCmd(args[1:], stdout)
 	case "review":
 		code, err = reviewCmd(args[1:], stdout)
+	case "show":
+		code, err = showCmd(args[1:], stdout, stderr)
 	case "accept":
 		code, err = acceptCmd(args[1:], stdout)
 	case "expect":

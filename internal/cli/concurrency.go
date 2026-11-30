@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -215,6 +216,9 @@ func calibrate(ctx context.Context, p *config.Project, cat *catalog.Catalog, all
 		par, err := capture.Run(ctx, p, cat, opt)
 		if err != nil {
 			return failed(err)
+		}
+		if limitedReport(errOut, p, cat, par) {
+			return envErr(errors.New("concurrency: auto stays undecided: the application's rate limit answered the parallel capture"))
 		}
 		differed, err := differences(p, cat, allow, tag, ptag, seq, par, tried)
 		if err != nil {

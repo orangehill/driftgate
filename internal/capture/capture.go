@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -110,6 +112,13 @@ type Summary struct {
 	// NoRowValues: row_tracking is on, but no project key was at hand, so
 	// the values requests wrote into tracked rows were not recorded.
 	NoRowValues bool
+	// RateLimit is the x-ratelimit-limit of each request whose response
+	// carries one: the requests a rate limit of the application counts.
+	RateLimit map[string]int
+	// Limited are the requests a spent rate limit answered 429
+	// (x-ratelimit-remaining: 0): the limit's answer, not the route's. A
+	// route's own 429, with a retry-after of its own, is not.
+	Limited []string
 }
 
 // Time is where a capture spent its time.
@@ -245,7 +254,7 @@ func Run(ctx context.Context, p *config.Project, cat *catalog.Catalog, opt Optio
 	r := &runner{p: p, set: set, services: services, detector: detector, out: opt.Out, log: opt.Log, env: opt.Env, tr: tr,
 		timings: map[string]int64{},
 		sum: &Summary{Personal: map[string][]pii.Finding{}, Unscanned: map[string]string{}, Writers: map[string][]string{},
-			Retried: map[string]*snapshot.Retry{}, NoRowValues: noValues}}
+			Retried: map[string]*snapshot.Retry{}, NoRowValues: noValues, RateLimit: map[string]int{}}}
 	if r.uploads, err = prepareUploads(p, all); err != nil {
 		return nil, err
 	}
@@ -295,6 +304,9 @@ func Run(ctx context.Context, p *config.Project, cat *catalog.Catalog, opt Optio
 		}
 	}
 	if err := r.reloadTokens(ctx); err != nil {
+		return nil, err
+	}
+	if err := r.recordEnvironment(ctx); err != nil {
 		return nil, err
 	}
 	// The guards are checked once restore and prepare have set up the
@@ -535,6 +547,7 @@ func (r *runner) markComplete(opt Options, created string, skip map[string]bool)
 	if r.tr.values != nil {
 		meta.RowValues = r.tr.values.ID()
 	}
+	meta.Environment, meta.EnvironmentKey = r.environment, r.envKey
 	if opt.ReadOnly {
 		// What it left out, as the catalog was: a comparison reads the
 		// list, not the catalog of its own time.
@@ -867,6 +880,10 @@ type runner struct {
 	retry    *retrying                // retries of the read-only phase; nil: none
 	out, log io.Writer
 	env      []string // added to the environment of the project's commands
+	// environment is what recordEnvironment named, per service and NAME,
+	// under the key envKey names.
+	environment snapshot.Environment
+	envKey      string
 
 	mu      sync.Mutex
 	timings map[string]int64
@@ -1238,6 +1255,7 @@ func (r *runner) write(req catalog.Request, res httpx.Result) error {
 		r.sum.Failed = append(r.sum.Failed, req.ID)
 		status = "ERR"
 	}
+	r.noteRateLimit(req.ID, res.Record)
 	if len(findings) > 0 {
 		r.sum.Personal[req.ID] = findings
 	}
@@ -1255,6 +1273,35 @@ func (r *runner) write(req catalog.Request, res httpx.Result) error {
 	}
 	fmt.Fprintf(r.out, "%-4s %s  %dms\n", status, req.ID, res.Duration.Milliseconds())
 	return nil
+}
+
+// noteRateLimit notes in the summary a response of a rate limit
+// (RateLimit, Limited). The caller holds r.mu.
+func (r *runner) noteRateLimit(id string, rec *snapshot.Record) {
+	limit, limited := rateLimit(rec)
+	if limit > 0 {
+		r.sum.RateLimit[id] = limit
+	}
+	if limited {
+		r.sum.Limited = append(r.sum.Limited, id)
+	}
+}
+
+// rateLimit reads a response's x-ratelimit-limit (0: none), and whether a
+// spent limit answered it: 429 with x-ratelimit-remaining: 0.
+func rateLimit(rec *snapshot.Record) (limit int, limited bool) {
+	spent := false
+	for _, h := range rec.Headers {
+		switch v := strings.TrimSpace(h[1]); h[0] {
+		case "x-ratelimit-limit":
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				limit = n
+			}
+		case "x-ratelimit-remaining":
+			spent = spent || v == "0"
+		}
+	}
+	return limit, spent && rec.Status == http.StatusTooManyRequests
 }
 
 // loadTokens reads the token source, then the identities' own sources.

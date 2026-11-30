@@ -181,6 +181,20 @@ func CheckPath(path string) error {
 	return nil
 }
 
+// Empty returns a catalog without requests.
+func Empty() *Catalog { return &Catalog{Version: Version, Requests: []Request{}} }
+
+// ByID returns the requests by their IDs; a nil catalog has none.
+func (c *Catalog) ByID() map[string]Request {
+	out := map[string]Request{}
+	if c != nil {
+		for _, r := range c.Requests {
+			out[r.ID] = r
+		}
+	}
+	return out
+}
+
 // Load reads and validates a catalog.
 func Load(path string) (*Catalog, error) {
 	raw, err := os.ReadFile(path)

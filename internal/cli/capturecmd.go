@@ -119,6 +119,9 @@ var runGap = time.Second
 // captureSet captures the catalog under tag, repeated as the options say,
 // prints the outcome and returns its exit code.
 func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, allow *allowlist.List, tag string, o captureOptions, out, errOut io.Writer) (int, error) {
+	if err := checkVendor(p); err != nil {
+		return 0, err
+	}
 	base, err := p.Baseline(o.baseline)
 	if err != nil {
 		return 0, failed(err)
@@ -203,13 +206,18 @@ func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, al
 				o.first(sum)
 			}
 			code = summarize(out, errOut, tag, sum, cat)
-			if len(sum.Failed) > 0 {
-				// More runs would only fail the same way.
-				if len(sum.Failed) == sum.Requests {
-					notAnswering(p, errOut)
-				}
-				return code, nil
+		}
+		// Every run: a limit the first run stayed under can answer the next.
+		limited := limitedReport(errOut, p, cat, sum)
+		if limited {
+			code = max(code, ExitEnv)
+		}
+		// More runs would only fail the same way.
+		if limited || (i == 0 && len(sum.Failed) > 0) {
+			if i == 0 && len(sum.Failed) == sum.Requests {
+				notAnswering(p, errOut)
 			}
+			return code, nil
 		}
 	}
 	if len(tags) > 1 {
@@ -219,6 +227,11 @@ func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, al
 		c, rows, err := repeatReport(out, p, cat, allow, tags)
 		if err != nil {
 			return 0, err
+		}
+		if volatile, err := environmentRepeat(out, p, tags); err != nil {
+			return 0, err
+		} else if volatile {
+			c = max(c, ExitDrift)
 		}
 		code = max(code, c)
 		if c == ExitClean {
@@ -349,12 +362,7 @@ func literalIDNote(out io.Writer, cat *catalog.Catalog, only string) {
 // matches; generate --write then writes it), one written by hand in the
 // catalog.
 func markWriters(out io.Writer, ids []string, cat *catalog.Catalog) {
-	byID := map[string]catalog.Request{}
-	if cat != nil {
-		for _, r := range cat.Requests {
-			byID[r.ID] = r
-		}
-	}
+	byID := cat.ByID()
 	var entries, hand []string
 	seen := map[string]bool{}
 	for _, id := range ids {

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/orangehill/driftgate/internal/baseline"
-	"github.com/orangehill/driftgate/internal/catalog"
 	"github.com/orangehill/driftgate/internal/compare"
 	"github.com/orangehill/driftgate/internal/config"
 	"github.com/orangehill/driftgate/internal/report"
@@ -43,6 +42,12 @@ func reviewCmd(args []string, out io.Writer) (int, error) {
 		return 0, configErr("--group %d: the last comparison has groups 1 to %d", *group, len(r.Groups))
 	}
 	fmt.Fprintf(out, "last comparison: %s against %s, %s (mode %s, level %s)\n", r.Tag, r.Against, r.Created, r.Mode, r.Level)
+	if made := r.MadeNote(); made != "" {
+		fmt.Fprintln(out, made)
+	}
+	for _, n := range r.Environment {
+		fmt.Fprintln(out, n)
+	}
 	why, err := staleComparison(p, r)
 	if err != nil {
 		return 0, err
@@ -327,10 +332,7 @@ func showPrivateValues(p *config.Project, cfg string, r *report.Report) (why str
 			return s.name + " changed since the comparison; run driftgate compare again", nil
 		}
 	}
-	reqs := map[string]catalog.Request{}
-	for _, req := range cat.Requests {
-		reqs[req.ID] = req
-	}
+	reqs := cat.ByID()
 	var ids []string
 	for _, res := range r.Results {
 		if res.Outcome == report.Drift {
