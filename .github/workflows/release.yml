@@ -36,15 +36,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The checks of ci.yml itself (one definition): format, vet, staticcheck,
-  # tests, fuzzing, govulncheck, the size report and the package gate on the six
-  # platforms. MariaDB's userstat stays off here, so its fallback path is
-  # tested too.
-  #
-  # The commit a tag names has usually passed them already: CI runs on every
+  # The commit a tag names has usually passed CI already: it runs on every
   # push to main. passed finds such a run (push, by hand or nightly; a pull
   # request run skips the database jobs) of this very commit, and check then
-  # does not run them again. Tag after main's CI is green.
+  # does not run the jobs again. Tag after main's CI is green. A commit that
+  # changes only documents has no CI run: check runs then. MariaDB's fallback
+  # without userstat is then covered by the nightly run, not this commit's.
   passed:
     runs-on: ubuntu-latest
     permissions:
@@ -54,6 +51,8 @@ jobs:
     steps:
       - name: A full CI run of this commit that passed
         id: find
+        # A failed lookup leaves run empty: check runs, the release goes on.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -64,6 +63,10 @@ jobs:
           echo "run=$run" >>"$GITHUB_OUTPUT"
           if [ -n "$run" ]; then echo "$SHA passed CI: $run"; else echo "no full CI run of $SHA passed: check runs it"; fi
 
+  # The checks of ci.yml itself (one definition): format, vet, staticcheck,
+  # tests, fuzzing, govulncheck, the size report and the package gate on the six
+  # platforms. When check runs, MariaDB's userstat stays off, so its fallback
+  # path is tested too.
   check:
     needs: passed
     # Also when passed itself failed: then nothing proves a run, so check runs.
