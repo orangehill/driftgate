@@ -8,6 +8,10 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ## [Unreleased]
 
+### Added
+
+- `driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. A private body is shown only with `--show-private`.
+
 ### Fixed
 
 - A capture answered by the application's own spent rate limit (a 429 with `x-ratelimit-remaining: 0`, as from Laravel's `throttle:api`) no longer becomes a baseline of 429s. It stops with exit 3, names the requests and proposes the `target.rate_limits` that spaces them; `bisect` skips such a commit. A route's own 429, or one a request with `repeat:` meant to reach, is still kept. ([#71](https://github.com/orangehill/driftgate/pull/71))

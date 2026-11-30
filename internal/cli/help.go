@@ -141,6 +141,9 @@ var commands = []commandHelp{
 		{name: "group", arg: "N", text: "show this group with every request it touches"},
 		{name: "show-private", text: "show values from private bodies, on your own machine only (never kept)"},
 	}},
+	{name: "show", doc: "commands.md#show", args: "<tag> <request>", summary: "one stored response of a baseline or capture: its record, then its body", flags: []flagHelp{
+		{name: "show-private", text: "show values from private bodies, on your own machine only (never kept)"},
+	}},
 	{name: "accept", doc: "commands.md#accept", args: "<request|glob|group:N>...", summary: "takes drifts of the last comparison into its baseline (mode evolve), with a reason in the acceptance log", flags: []flagHelp{
 		{name: "reason", arg: `"…"`, text: "why the change is right", required: true},
 		{name: "ref", arg: "<ticket>", text: "ticket or link kept with the acceptance"},
