@@ -133,10 +133,7 @@ Lists the drift groups of the last comparison, with the `accept` command for eac
 | `--group N`, `--show-private` | show one group with every request it touches; [common flags](#common-flags) |
 
 ## show
-`driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. It writes nothing.
-| Flag | Meaning |
-|---|---|
-| `--show-private` | [common flags](#common-flags); without it a private body is only named |
+`driftgate show <tag> <request>` prints one stored response: its record, then its body. A private body only with `--show-private`.
 
 ## accept
 `driftgate accept <request|glob|group:N>…` takes drifts into the baseline, in mode `evolve` ([how](review.md#accept-expect-or-rebase)).
@@ -198,8 +195,7 @@ Checks an output of `data anonymize` for personal values. Exit 1 when it finds a
 `driftgate baselines rebase <name>` makes a capture the content of a baseline, such as after a merge. Make the capture with `--repeat 2`; a capture made once is refused.
 | Flag | Meaning |
 |---|---|
-| `--from <tag>`, `--reason "…"` | required: the capture, and why |
-| `--ref <ticket>`, `--allow-freeze` | a ticket or link; rebase in mode `freeze` too |
+| `--from <tag>`, `--reason "…"`, `--ref <ticket>`, `--allow-freeze` | required: the capture, and why; a ticket or link; rebase in mode `freeze` too |
 
 ## key create
 Creates the project key: `.driftgate/key` with `baselines: local`, the macOS Keychain with `git` ([key](security.md#the-project-key)).
