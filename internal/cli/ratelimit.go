@@ -116,7 +116,7 @@ func limitedReport(errOut io.Writer, p *config.Project, cat *catalog.Catalog, su
 		}
 		why := "below the application's limit a minute"
 		if r.limit > 0 {
-			why = fmt.Sprintf("90%% of the application's limit of %d, if that is a minute's", r.limit)
+			why = fmt.Sprintf("90%% of the application's limit of %d, assuming a limit per minute", r.limit)
 		}
 		fmt.Fprintf(errOut, "%s  rate_limits:\n%s    - match: %q\n%s      per_minute: %d   # %s\n", indent, indent, r.match, indent, r.perMinute, why)
 	}

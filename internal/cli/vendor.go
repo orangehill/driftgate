@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -45,16 +44,8 @@ func foreignVendor(root string) string {
 
 // checkVendor stops a capture whose Composer project, in the project root
 // or in a folder a prepare command runs in, runs another folder's code
-// (foreignVendor). A project whose services all run elsewhere (a staging
-// server) runs their code, whatever this folder holds.
-func checkVendor(ctx context.Context, p *config.Project) error {
-	local := false
-	for _, t := range p.Services() {
-		local = local || t.Local(ctx)
-	}
-	if !local {
-		return nil
-	}
+// (foreignVendor).
+func checkVendor(p *config.Project) error {
 	roots := []string{p.Root}
 	for _, c := range p.Prepare {
 		if dir, _, err := p.CommandPaths(c); err == nil {

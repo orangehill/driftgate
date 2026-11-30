@@ -153,12 +153,13 @@ func TestCalibrateLimited(t *testing.T) {
 		defer inFlight.Add(-1)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-RateLimit-Limit", "60")
-		if inFlight.Add(1) > 1 {
+		parallel := inFlight.Add(1) > 1
+		time.Sleep(15 * time.Millisecond) // so requests sent at once overlap
+		if parallel {
 			w.Header().Set("X-RateLimit-Remaining", "0")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		time.Sleep(15 * time.Millisecond) // so more at once would be faster
 		w.Header().Set("X-RateLimit-Remaining", "59")
 		fmt.Fprint(w, `{"id":1}`)
 	})))
@@ -170,7 +171,7 @@ func TestCalibrateLimited(t *testing.T) {
 	cfg := throttledProject(t, srv.URL, strings.Join(reqs, ","))
 	write(t, cfg, fmt.Sprintf("version: 1\nproject: p\nmode: freeze\nlevel: values\ntarget:\n  base_url: %s\n  concurrency: auto\n", srv.URL))
 	code, out, errOut := runCLI(t, "capture", "c", "--config", cfg, "--calibrate", "--repeat", "2")
-	if code != ExitEnv || !strings.Contains(errOut, "concurrency: auto stays undecided. The application's rate limit answered the parallel capture") {
+	if code != ExitEnv || !strings.Contains(errOut, "concurrency: auto stays undecided: the application's rate limit answered the parallel capture") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 }

@@ -119,7 +119,7 @@ var runGap = time.Second
 // captureSet captures the catalog under tag, repeated as the options say,
 // prints the outcome and returns its exit code.
 func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, allow *allowlist.List, tag string, o captureOptions, out, errOut io.Writer) (int, error) {
-	if err := checkVendor(ctx, p); err != nil {
+	if err := checkVendor(p); err != nil {
 		return 0, err
 	}
 	base, err := p.Baseline(o.baseline)
@@ -213,7 +213,7 @@ func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, al
 			code = max(code, ExitEnv)
 		}
 		// More runs would only fail the same way.
-		if limited || i == 0 && len(sum.Failed) > 0 {
+		if limited || (i == 0 && len(sum.Failed) > 0) {
 			if i == 0 && len(sum.Failed) == sum.Requests {
 				notAnswering(p, errOut)
 			}
