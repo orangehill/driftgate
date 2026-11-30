@@ -13,6 +13,8 @@ a time. A small step gives a few drifts with one cause.
 6. When a step spans many commits, `driftgate bisect <good> <bad>` names the first commit ([bisect](review.md#bisect)).
 7. Repeat from step 3.
 
+DriftGate does not stand in for services the application calls, such as payments or partner APIs. Point their addresses at one local stub (WireMock, Mockoon, Prism), so every capture gets the same answers.
+
 Typical drift after an upgrade:
 
 | Kind | Usual cause |
@@ -71,7 +73,6 @@ driftgate setup
 - Carry a ticket's expectations with `driftgate expect --import <file>` ([expect](commands.md#expect)).
 - To review a pull request, keep its base branch in the main worktree and the branch in the worktree.
 - Each worktree runs `composer install`: a `vendor/` linked to another checkout's runs that checkout's code, and capture stops (exit 3).
-- DriftGate does not stand in for services the application calls. Point their addresses at one local stub (WireMock, Mockoon, Prism), so both versions get the same answers.
 
 ## Share a baseline
 

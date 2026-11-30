@@ -8,22 +8,29 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/orangehill/driftgate/internal/capture"
+	"github.com/orangehill/driftgate/internal/catalog"
+	"github.com/orangehill/driftgate/internal/config"
 )
 
 // throttled serves a limit of limit requests under /api/ with Laravel's
-// headers, then 429; /api/busy answers 429 without them, as a business
-// rule or an upstream does.
+// headers, then 429; /api/busy answers 429 itself (a code resent too
+// soon) under the limit, which is not spent yet.
 func throttled(t *testing.T, limit int64) string {
 	var sent atomic.Int64
 	srv := httptest.NewServer(noDate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-RateLimit-Limit", fmt.Sprint(limit))
 		if r.URL.Path == "/api/busy" {
+			w.Header().Set("X-RateLimit-Remaining", "1000")
 			w.WriteHeader(http.StatusTooManyRequests)
 			fmt.Fprint(w, `{"message":"resent too soon"}`)
 			return
 		}
-		w.Header().Set("X-RateLimit-Limit", fmt.Sprint(limit))
-		if n := sent.Add(1); n > limit {
+		n := sent.Add(1)
+		w.Header().Set("X-RateLimit-Remaining", fmt.Sprint(max(limit-n, 0)))
+		if n > limit {
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
 			fmt.Fprint(w, `{"message":"Too Many Attempts."}`)
@@ -62,9 +69,9 @@ func TestRateLimitedCapture(t *testing.T) {
 	}
 }
 
-// TestIntendedTooManyRequests: a 429 without a rate limit's headers is the
-// route's answer, and a repeated request exists to reach the limit; neither
-// stops the capture.
+// TestIntendedTooManyRequests: a route's own 429 under a limit not yet
+// spent is its answer, and a repeated request exists to reach the limit;
+// neither stops the capture.
 func TestIntendedTooManyRequests(t *testing.T) {
 	cfg := throttledProject(t, throttled(t, 2), `
 		{"id":"busy","method":"GET","path":"/api/busy","storage":"public"},
@@ -74,7 +81,36 @@ func TestIntendedTooManyRequests(t *testing.T) {
 	}
 }
 
-func TestFirstSegment(t *testing.T) {
+// TestBurstNamed: a plain request after a repeat: that spent the limit is
+// limited, and the report names the repeat as the cause.
+func TestBurstNamed(t *testing.T) {
+	cfg := throttledProject(t, throttled(t, 2), `
+		{"id":"burst","method":"POST","path":"/api/a","repeat":3,"mutates":true,"storage":"public"},
+		{"id":"after","method":"POST","path":"/api/b","mutates":true,"storage":"public"}`)
+	code, out, errOut := runCLI(t, "capture", "c", "--config", cfg, "--allow-mutating-without-restore")
+	if code != ExitEnv || !strings.Contains(errOut, ": after") || !strings.Contains(errOut, "burst with repeat: reaches the limit on purpose") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+}
+
+// TestRateRules: the rule covers every path the limit counted, at 90% of
+// the smallest limit, or the limited paths at the fallback without one.
+func TestRateRules(t *testing.T) {
+	p := &config.Project{}
+	byID := (&catalog.Catalog{Requests: []catalog.Request{
+		{ID: "a", Path: "/api/a"}, {ID: "b", Path: "/api/b/1"}, {ID: "c", Path: "/web/c"},
+	}}).ByID()
+	sum := &capture.Summary{RateLimit: map[string]int{"a": 60, "b": 40}}
+	if got := rateRules(p, byID, sum, []string{"b"})[""]; got != (rateRule{match: "/api/*", perMinute: 36, limit: 40}) {
+		t.Errorf("with the header: %+v", got)
+	}
+	if got := rateRules(p, byID, &capture.Summary{}, []string{"c"})[""]; got != (rateRule{match: "/web/*", perMinute: fallbackPerMinute}) {
+		t.Errorf("without the header: %+v", got)
+	}
+}
+
+// TestPathGlob: the first segment all paths share, or everything.
+func TestPathGlob(t *testing.T) {
 	for _, c := range []struct {
 		paths []string
 		want  string
@@ -84,7 +120,7 @@ func TestFirstSegment(t *testing.T) {
 		{[]string{"/news"}, "*"},
 		{nil, "*"},
 	} {
-		if got := firstSegment(c.paths); got != c.want {
+		if got := pathGlob(c.paths); got != c.want {
 			t.Errorf("%v: %q, want %q", c.paths, got, c.want)
 		}
 	}

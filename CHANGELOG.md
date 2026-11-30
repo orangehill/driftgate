@@ -10,8 +10,8 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ### Fixed
 
-- A capture the application's own rate limit answered (429 with rate-limit headers, such as Laravel's `throttle:api`) no longer becomes a baseline or a comparison of 429 against 429. It stops with exit 3, names the requests, and proposes the `target.rate_limits` that spaces every path the limit covers. Every run of `--repeat` is checked; `bisect` skips such a commit. A 429 without those headers, and one of a request with `repeat:`, stays an answer.
-- A Composer project whose `vendor/` (or `vendor/composer`) leads into another checkout, as a worktree that links it to save an install has, no longer compares that checkout's code with itself: capture and `bisect` stop with exit 3 and say to run `composer install`.
+- A capture answered by the application's own spent rate limit (a 429 with `x-ratelimit-remaining: 0` or `Retry-After`, as from Laravel's `throttle:api`) no longer becomes a baseline of 429s. It stops with exit 3, names the requests and proposes the `target.rate_limits` that spaces them; `bisect` skips such a commit. A route's own 429, and one of a request with `repeat:`, stays an answer.
+- A Composer project whose `vendor/` links to another checkout's, such as a worktree that links it to skip an install, no longer compares that checkout's code with itself: capture and `bisect` stop with exit 3 and say to run `composer install`.
 - `generate` and the first `run` work on a project without a catalog file, such as one whose `driftgate.yaml` was written by hand: they start from an empty catalog. Other commands still report the missing file.
 
 ## [1.1.0] - 2026-11-15

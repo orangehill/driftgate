@@ -389,3 +389,50 @@ bisect:
 		t.Errorf("without bisect.checkout: %d %s", code, errOut)
 	}
 }
+
+// TestBisectRefusesLinkedVendor: a checkout hook that links the commit's
+// vendor/ to this checkout's, to skip an install, would make every commit
+// run the same code; bisect stops with exit 3.
+func TestBisectRefusesLinkedVendor(t *testing.T) {
+	root, g := bisectEnv(t)
+	dir := g.dir
+	control := filepath.Join(root, "control")
+	write(t, control, dir)
+	srv := bisectApp(t, control)
+	cfg := filepath.Join(dir, "driftgate.yaml")
+	files := map[string]string{
+		"driftgate.yaml": fmt.Sprintf(`version: 1
+project: shop
+mode: evolve
+target:
+  base_url: %s
+bisect:
+  checkout: ["sh", "-c", "ln -s %s/vendor \"$DRIFTGATE_BISECT_PROJECT/vendor\" && printf '%%s' \"$DRIFTGATE_BISECT_DIR\" > %s"]
+  ready: ["curl", "-sf", "%s/ready"]
+  finish: ["sh", "-c", "printf '%%s' \"$DRIFTGATE_BISECT_REPO\" > %s"]
+`, srv.URL, dir, control, srv.URL, control),
+		"driftgate/catalog.json":   bisectCatalog,
+		"driftgate/allowlist.yaml": initAllowlist,
+		"composer.json":            "{}\n",
+		".gitignore":               "/vendor/\n",
+		"app/news.json":            `{"entries":[]}`,
+		"app/me.json":              `{"user":{"id":7}}`,
+		"app/status.json":          `{"ok":true}`,
+	}
+	for name, content := range files {
+		write(t, filepath.Join(dir, name), content)
+	}
+	write(t, filepath.Join(dir, "vendor", "composer", "autoload_real.php"), "<?php\n")
+	if code, out, errOut := runCLI(t, "run", "--config", cfg); code != ExitClean {
+		t.Fatalf("first run: %d\n%s\n%s", code, out, errOut)
+	}
+	good := g.commit("Shop with its first baseline", nil)
+	g.commit("Status changes", map[string]string{"app/status.json": `{"ok":false}`})
+	if code, out, errOut := runCLI(t, "run", "--config", cfg); code != ExitDrift {
+		t.Fatalf("run at the bad commit: %d\n%s\n%s", code, out, errOut)
+	}
+	code, out, errOut := runCLI(t, "bisect", good[:10], "HEAD", "--config", cfg)
+	if code != ExitEnv || !strings.Contains(errOut, "Composer would run that folder's code") {
+		t.Fatalf("bisect: %d\n%s\n%s", code, out, errOut)
+	}
+}

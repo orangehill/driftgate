@@ -9,21 +9,24 @@ import (
 	"github.com/orangehill/driftgate/internal/config"
 )
 
-// foreignVendor is the folder whose code a Composer project in root
-// really runs when that is not root, "" otherwise. Composer's autoloader
-// takes the project's folder from where its own files really are
-// (vendor/composer/../..): a vendor/ linked to another checkout's, as a
-// worktree that saves a composer install would have, loads that
-// checkout's classes, and two versions compared are one. A project that
-// sets its own config.vendor-dir is left alone.
+// foreignVendor is the folder whose code the Composer project in root
+// really runs, when that is not root; "" otherwise. Composer's autoloader
+// takes the project folder from where its own files really are
+// (vendor/composer/../..), so a vendor/ linked to another checkout's runs
+// that checkout's classes. A project with its own config.vendor-dir is
+// left alone.
 func foreignVendor(root string) string {
 	var manifest struct {
-		Config struct {
-			VendorDir string `json:"vendor-dir"`
-		} `json:"config"`
+		Config json.RawMessage `json:"config"`
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "composer.json"))
-	if err != nil || json.Unmarshal(raw, &manifest) != nil || manifest.Config.VendorDir != "" {
+	if json.Unmarshal([]byte(read(root, "composer.json")), &manifest) != nil {
+		return ""
+	}
+	var settings struct {
+		VendorDir string `json:"vendor-dir"`
+	}
+	// PHP writes an empty config as [], which holds no vendor-dir.
+	if json.Unmarshal(manifest.Config, &settings) == nil && settings.VendorDir != "" && filepath.Clean(settings.VendorDir) != "vendor" {
 		return ""
 	}
 	real, err := filepath.EvalSymlinks(filepath.Join(root, "vendor", "composer"))
@@ -39,8 +42,8 @@ func foreignVendor(root string) string {
 	return base
 }
 
-// checkVendor stops a capture of a Composer project, in its root or in
-// a folder a prepare command runs in, that runs another folder's code
+// checkVendor stops a capture whose Composer project, in the project root
+// or in a folder a prepare command runs in, runs another folder's code
 // (foreignVendor).
 func checkVendor(p *config.Project) error {
 	roots := []string{p.Root}
@@ -60,8 +63,7 @@ func checkVendor(p *config.Project) error {
 // vendorErr is the error of a root that runs another folder's code.
 func vendorErr(root string) error {
 	if other := foreignVendor(root); other != "" {
-		return envErr(fmt.Errorf("%s leads into %s: Composer loads the application's classes from there, so that code would answer the requests, not this folder's; run composer install in %s instead of linking vendor",
-			filepath.Join(root, "vendor"), other, root))
+		return envErr(fmt.Errorf("%s links to %s: Composer would run that folder's code; run composer install in %s", filepath.Join(root, "vendor"), other, root))
 	}
 	return nil
 }

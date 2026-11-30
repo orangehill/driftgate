@@ -112,12 +112,13 @@ type Summary struct {
 	// NoRowValues: row_tracking is on, but no project key was at hand, so
 	// the values requests wrote into tracked rows were not recorded.
 	NoRowValues bool
-	// Throttled are the requests whose response carries a rate limit's
-	// x-ratelimit-limit, with its value; Limited those answered 429 by a
-	// rate limit (with x-ratelimit-limit, x-ratelimit-remaining or
-	// retry-after): the limit's answer, not the route's.
-	Throttled map[string]int
-	Limited   []string
+	// RateLimit is the x-ratelimit-limit of each request whose response
+	// carries one: the requests a rate limit of the application counts.
+	RateLimit map[string]int
+	// Limited are the requests a spent rate limit answered 429
+	// (x-ratelimit-remaining: 0, or retry-after): the limit's answer, not
+	// the route's. A route's own 429 under a limit not yet spent is not.
+	Limited []string
 }
 
 // Time is where a capture spent its time.
@@ -253,7 +254,7 @@ func Run(ctx context.Context, p *config.Project, cat *catalog.Catalog, opt Optio
 	r := &runner{p: p, set: set, services: services, detector: detector, out: opt.Out, log: opt.Log, env: opt.Env, tr: tr,
 		timings: map[string]int64{},
 		sum: &Summary{Personal: map[string][]pii.Finding{}, Unscanned: map[string]string{}, Writers: map[string][]string{},
-			Retried: map[string]*snapshot.Retry{}, NoRowValues: noValues, Throttled: map[string]int{}}}
+			Retried: map[string]*snapshot.Retry{}, NoRowValues: noValues, RateLimit: map[string]int{}}}
 	if r.uploads, err = prepareUploads(p, all); err != nil {
 		return nil, err
 	}
@@ -1267,21 +1268,22 @@ func (r *runner) write(req catalog.Request, res httpx.Result) error {
 }
 
 // noteRateLimit notes in the summary a response of a rate limit
-// (Throttled, Limited). The caller holds r.mu.
+// (RateLimit, Limited). The caller holds r.mu.
 func (r *runner) noteRateLimit(id string, rec *snapshot.Record) {
-	limited := false
+	spent := false
 	for _, h := range rec.Headers {
-		switch h[0] {
+		switch v := strings.TrimSpace(h[1]); h[0] {
 		case "x-ratelimit-limit":
-			if n, err := strconv.Atoi(strings.TrimSpace(h[1])); err == nil && n > 0 {
-				r.sum.Throttled[id] = n
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				r.sum.RateLimit[id] = n
 			}
-			limited = true
-		case "x-ratelimit-remaining", "retry-after":
-			limited = true
+		case "x-ratelimit-remaining":
+			spent = spent || v == "0"
+		case "retry-after":
+			spent = true
 		}
 	}
-	if limited && rec.Status == http.StatusTooManyRequests {
+	if spent && rec.Status == http.StatusTooManyRequests {
 		r.sum.Limited = append(r.sum.Limited, id)
 	}
 }

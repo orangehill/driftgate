@@ -119,8 +119,11 @@ var runGap = time.Second
 // captureSet captures the catalog under tag, repeated as the options say,
 // prints the outcome and returns its exit code.
 func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, allow *allowlist.List, tag string, o captureOptions, out, errOut io.Writer) (int, error) {
-	if err := checkVendor(p); err != nil {
-		return 0, err
+	// A remote service runs its own code, whatever this folder holds.
+	if !o.allowRemote {
+		if err := checkVendor(p); err != nil {
+			return 0, err
+		}
 	}
 	base, err := p.Baseline(o.baseline)
 	if err != nil {
@@ -206,17 +209,21 @@ func captureSet(ctx context.Context, p *config.Project, cat *catalog.Catalog, al
 				o.first(sum)
 			}
 			code = summarize(out, errOut, tag, sum, cat)
-			if len(sum.Failed) > 0 {
-				// More runs would only fail the same way.
-				if len(sum.Failed) == sum.Requests {
-					notAnswering(p, errOut)
-				}
-				return code, nil
-			}
 		}
 		// Every run: a limit the first run stayed under can answer the next.
-		if limitedReport(errOut, p, cat, sum) {
-			return max(code, ExitEnv), nil
+		limited := limitedReport(errOut, p, cat, sum)
+		if limited {
+			code = max(code, ExitEnv)
+		}
+		if i == 0 && len(sum.Failed) > 0 {
+			// More runs would only fail the same way.
+			if len(sum.Failed) == sum.Requests {
+				notAnswering(p, errOut)
+			}
+			return code, nil
+		}
+		if limited {
+			return code, nil
 		}
 	}
 	if len(tags) > 1 {
@@ -356,12 +363,7 @@ func literalIDNote(out io.Writer, cat *catalog.Catalog, only string) {
 // matches; generate --write then writes it), one written by hand in the
 // catalog.
 func markWriters(out io.Writer, ids []string, cat *catalog.Catalog) {
-	byID := map[string]catalog.Request{}
-	if cat != nil {
-		for _, r := range cat.Requests {
-			byID[r.ID] = r
-		}
-	}
+	byID := cat.ByID()
 	var entries, hand []string
 	seen := map[string]bool{}
 	for _, id := range ids {

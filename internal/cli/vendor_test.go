@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/orangehill/driftgate/internal/config"
 )
 
 // composerTree writes a Composer project with an installed vendor/ in dir.
@@ -62,6 +64,16 @@ func TestForeignVendor(t *testing.T) {
 		t.Errorf("config.vendor-dir: %q", got)
 	}
 
+	// PHP's empty config ([]) and the default vendor-dir keep the check.
+	for i, manifest := range []string{`{"config":[]}`, `{"config":{"vendor-dir":"vendor/"}}`} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprint("wt-config-", i))
+		write(t, filepath.Join(dir, "composer.json"), manifest)
+		symlink(t, filepath.Join(main, "vendor"), filepath.Join(dir, "vendor"))
+		if got := foreignVendor(dir); !sameDir(t, got, main) {
+			t.Errorf("%s: %q, want %s", manifest, got, main)
+		}
+	}
+
 	// The project reached through a link of its own folder is still itself.
 	alias := filepath.Join(t.TempDir(), "alias")
 	symlink(t, main, alias)
@@ -89,5 +101,26 @@ func TestCaptureRefusesForeignVendor(t *testing.T) {
 	code, out, errOut := runCLI(t, "capture", "c", "--config", cfg)
 	if code != ExitEnv || !strings.Contains(errOut, "run composer install in") || strings.Contains(out, "captured") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+}
+
+// TestCheckVendorPrepareDir: an application in a folder a prepare command
+// runs in, apart from driftgate.yaml, is checked as well.
+func TestCheckVendorPrepareDir(t *testing.T) {
+	main := filepath.Join(t.TempDir(), "main")
+	composerTree(t, main, `{}`)
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	write(t, filepath.Join(app, "composer.json"), `{}`)
+	symlink(t, filepath.Join(main, "vendor"), filepath.Join(app, "vendor"))
+	cfg := filepath.Join(root, "driftgate.yaml")
+	write(t, cfg, "version: 1\nproject: p\ntarget:\n  base_url: http://127.0.0.1:9\nprepare:\n  - run: [\"true\"]\n    dir: app\n")
+	t.Setenv("DRIFTGATE_STORE", filepath.Join(t.TempDir(), "store"))
+	p, err := config.Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkVendor(p); err == nil || !strings.Contains(err.Error(), "run composer install in "+app) {
+		t.Fatalf("%v", err)
 	}
 }
