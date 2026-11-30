@@ -8,6 +8,8 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
 ### Added
 
 - `driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. A private body is shown only with `--show-private`. ([#72](https://github.com/orangehill/driftgate/pull/72))
@@ -170,7 +172,8 @@ versioning. Read **Upgrading** before you update an existing project.
 
 - First public release.
 
-[Unreleased]: https://github.com/orangehill/driftgate/compare/v1.1.0...development
+[Unreleased]: https://github.com/orangehill/driftgate/compare/v1.2.0...development
+[1.2.0]: https://github.com/orangehill/driftgate/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/orangehill/driftgate/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/orangehill/driftgate/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/orangehill/driftgate/releases/tag/v1.0.1
