@@ -882,7 +882,7 @@ type runner struct {
 	env      []string // added to the environment of the project's commands
 	// environment is what recordEnvironment named, per service and NAME,
 	// under the key envKey names.
-	environment map[string]map[string][]string
+	environment snapshot.Environment
 	envKey      string
 
 	mu      sync.Mutex

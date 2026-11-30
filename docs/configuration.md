@@ -115,9 +115,9 @@ folder without a shell. Write a shell explicitly: `["sh", "-c", "…"]`.
 | `rate_limits[].match`, `per_minute` | glob, int | space the requests whose path matches the glob |
 | `aliases` | list of origins | other origins of the application's own URLs, such as `APP_URL` |
 | `retry` | `0`–`3` | how often a read-only request that failed under load is sent again; default `1` |
-| `environment` | command | asks the running application for its environment as `NAME=value` lines; a comparison names the NAMEs that differ |
+| `environment.command`, `names` | command, list | the NAMEs (`A_Z0_9`) to compare, read from the running server's `NAME=value` output, one per line or NUL-separated |
 
-`environment` must ask the server that answers, not start a new process: a debug route (`["curl", "-sf", "http://localhost:8000/_env"]`) or the server process's variables. Other lines are ignored. Keep it to the names that matter and that stay the same between runs; `capture --repeat` names any that change. DriftGate keeps only keyed names of the values (it needs the project key), never the values, and a differing environment is a note, not a drift. For a remote service, the command must reach that server.
+`environment` must ask the server that answers, not start a new process: a debug route (`["curl", "-sf", "http://localhost:8000/_env"]`) or `/proc/<pid>/environ`. Only the listed names are read; a comparison with drift names those whose value differs, and `capture --repeat` those that change by themselves. Values are never kept, only names keyed with the project key, which anyone holding the key could check against a guess.
 
 ### Identities and tokens
 

@@ -690,7 +690,7 @@ func TestAcceptAddsRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := mergeMeta(base, cur); err != nil {
+		if err := mergeMeta(base, cur, false); err != nil {
 			t.Fatal(err)
 		}
 	}

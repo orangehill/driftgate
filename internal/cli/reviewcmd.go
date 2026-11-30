@@ -45,6 +45,9 @@ func reviewCmd(args []string, out io.Writer) (int, error) {
 	if made := r.MadeNote(); made != "" {
 		fmt.Fprintln(out, made)
 	}
+	for _, n := range r.Environment {
+		fmt.Fprintln(out, n)
+	}
 	why, err := staleComparison(p, r)
 	if err != nil {
 		return 0, err

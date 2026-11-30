@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"os/exec"
 	"sort"
 	"strings"
 
@@ -281,15 +282,26 @@ func Run(ctx context.Context, root string, argv, env []string, log io.Writer) er
 	return RunIn(ctx, root, nil, argv, env, log)
 }
 
+// OutputIn runs a command as RunIn does and returns its standard output;
+// its standard error is dropped, and nothing of either is logged.
+func OutputIn(ctx context.Context, dir string, stdin io.Reader, argv, env []string) ([]byte, error) {
+	return procx.Output(command(ctx, dir, stdin, argv, env))
+}
+
+// command is a project command from dir, with stdin and the environment
+// without DriftGate's secrets (secret.Environ) plus env.
+func command(ctx context.Context, dir string, stdin io.Reader, argv, env []string) *exec.Cmd {
+	cmd := procx.Command(ctx, argv[0], argv[1:]...)
+	cmd.Dir, cmd.Stdin, cmd.Env = dir, stdin, append(secret.Environ(), env...)
+	return cmd
+}
+
 // RunIn is Run from dir, with stdin (nil: none) as standard input.
 func RunIn(ctx context.Context, dir string, stdin io.Reader, argv, env []string, log io.Writer) error {
 	if len(argv) == 0 {
 		return nil
 	}
-	cmd := procx.Command(ctx, argv[0], argv[1:]...)
-	cmd.Dir = dir
-	cmd.Stdin = stdin
-	cmd.Env = append(secret.Environ(), env...)
+	cmd := command(ctx, dir, stdin, argv, env)
 	out := &tail{max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := procx.Run(cmd); err != nil {

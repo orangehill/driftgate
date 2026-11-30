@@ -13,10 +13,10 @@ import (
 )
 
 // environmentNotes compares the environments two sets recorded
-// (target.environment), for each service both sent requests to: the NAMEs
-// whose value the compared set saw and the base never did (a new NAME
-// too). Only names, never values. It also says when a side did not record
-// a service the configuration asks for, or named it under another key.
+// (target.environment), for each service both sent requests to and each
+// NAME the configuration lists: the NAMEs whose value the compared set saw
+// and the base never did, and those a side did not record. Only names,
+// never values.
 func environmentNotes(p *config.Project, bm, cm *snapshot.Meta, baseName, curName string) []string {
 	if bm == nil || cm == nil {
 		return nil
@@ -34,32 +34,40 @@ func environmentNotes(p *config.Project, bm, cm *snapshot.Meta, baseName, curNam
 			continue
 		}
 		b, c := bm.Environment[s], cm.Environment[s]
-		if b == nil || c == nil {
-			var missing []string
-			if b == nil {
-				missing = append(missing, baseName)
-			}
-			if c == nil {
-				missing = append(missing, curName)
-			}
-			notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s; capture again (it needs the project key)", config.ServiceLabel(s), strings.Join(missing, " nor ")))
-			continue
-		}
-		var differ []string
-		for n, vals := range c {
-			// The compared set is a capture: one value per NAME. A NAME
-			// only the base has is not noted, so one an accepted change
-			// left out does not note forever.
-			if !slices.Contains(b[n], vals[0]) {
+		var differ, noBase, noCur []string
+		for _, n := range t.Environment.Names {
+			switch {
+			case len(b[n]) == 0:
+				noBase = append(noBase, n)
+			case len(c[n]) == 0:
+				noCur = append(noCur, n)
+			case !slices.Contains(b[n], c[n][0]): // a capture holds one value
 				differ = append(differ, n)
 			}
 		}
+		label := config.ServiceLabel(s)
 		if len(differ) > 0 {
-			sort.Strings(differ)
-			notes = append(notes, fmt.Sprintf("the environment of %s differs between %s and %s in %s: drifts may come from it, not from the code", config.ServiceLabel(s), baseName, curName, listIDs(differ)))
+			notes = append(notes, fmt.Sprintf("the environment of %s differs between %s and %s in %s: drifts may come from it, not from the code", label, baseName, curName, listIDs(differ)))
+		}
+		for _, side := range []struct {
+			names []string
+			set   string
+		}{{noBase, baseName}, {noCur, curName}} {
+			if len(side.names) > 0 {
+				notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s for %s; %s (it needs the project key)", label, side.set, listIDs(side.names), again(side.set)))
+			}
 		}
 	}
 	return notes
+}
+
+// again says how a set gets a value it lacks: a baseline is made again or
+// rebased, a capture is captured again.
+func again(set string) string {
+	if strings.HasPrefix(set, "baseline:") {
+		return "make the baseline again or rebase it"
+	}
+	return "capture again"
 }
 
 // environmentRepeat names the environment NAMEs whose value changed between
@@ -67,7 +75,7 @@ func environmentNotes(p *config.Project, bm, cm *snapshot.Meta, baseName, curNam
 // process id) would mark every comparison, so it is reported here, and the
 // runs do not agree.
 func environmentRepeat(out io.Writer, p *config.Project, tags []string) (bool, error) {
-	var first map[string]map[string][]string
+	var first snapshot.Environment
 	volatile := map[string][]string{}
 	for i, tag := range tags {
 		set, err := p.Capture(tag)

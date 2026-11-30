@@ -437,7 +437,10 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 		if metas[0] != nil && metas[1] != nil {
 			r.AgainstCreated, r.TagCreated = metas[0].Created, metas[1].Created
 		}
-		r.Environment = envNotes
+		if r.Drifted > 0 {
+			r.Environment = envNotes // they explain drifts
+		}
+		r.Partial = o.only != "" || o.someTargets
 		r.SkipPrivate = o.skipPrivate
 		r.Origins = notes
 		r.UnusedRules = unusedRules(allow, allow.Unused(o.only != "" || o.someTargets))
