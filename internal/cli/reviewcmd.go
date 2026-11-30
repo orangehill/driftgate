@@ -42,6 +42,12 @@ func reviewCmd(args []string, out io.Writer) (int, error) {
 		return 0, configErr("--group %d: the last comparison has groups 1 to %d", *group, len(r.Groups))
 	}
 	fmt.Fprintf(out, "last comparison: %s against %s, %s (mode %s, level %s)\n", r.Tag, r.Against, r.Created, r.Mode, r.Level)
+	if made := r.MadeNote(); made != "" {
+		fmt.Fprintln(out, made)
+	}
+	for _, n := range r.Environment {
+		fmt.Fprintln(out, n)
+	}
 	why, err := staleComparison(p, r)
 	if err != nil {
 		return 0, err

@@ -114,6 +114,16 @@ type Report struct {
 	Level    string `json:"level,omitempty"`
 	Mode     string `json:"mode,omitempty"`
 	Created  string `json:"created,omitempty"`
+	// When the compared sets were made (their meta's created): Tag's and
+	// Against's.
+	TagCreated     string `json:"tag_created,omitempty"`
+	AgainstCreated string `json:"against_created,omitempty"`
+	// Environment says where the environments of the compared sets
+	// differ, or why they were not compared (target.environment): NAMEs
+	// only, never values.
+	Environment []string `json:"environment,omitempty"`
+	// Partial marks a comparison of part of the catalog (--only, --target).
+	Partial bool `json:"partial,omitempty"`
 	// What accept checks to know the comparison still describes the compared
 	// sets (manifest of the baseline, records of the capture), and the
 	// requests it has accepted from it since.
@@ -850,7 +860,7 @@ func (r *Report) Text(w io.Writer, maxDrifts int) {
 		}
 	}
 	fmt.Fprintf(w, "\n%s against %s: %d compared, %d passed, %s, %d skipped, %d observed\n", r.Tag, r.Against, r.Compared, r.Passed, r.driftedText(), r.Skipped, r.Observed)
-	for _, note := range []string{r.ReadOnlyBaselineNote(), r.NoBaselineNote(), r.PrivateNote(), r.HiddenNote(), r.NothingNote(), r.UnusedNote(), r.ResentNote(), r.ResultNotes(), r.TimingsNote(), r.RetryNote(), r.KindsNote(), r.RowValuesNote(), r.SameSecondNote(), r.DominantNote()} {
+	for _, note := range append([]string{r.MadeNote(), r.ReadOnlyBaselineNote(), r.NoBaselineNote(), r.PrivateNote(), r.HiddenNote(), r.NothingNote(), r.UnusedNote(), r.ResentNote(), r.ResultNotes(), r.TimingsNote(), r.RetryNote(), r.KindsNote(), r.RowValuesNote(), r.SameSecondNote(), r.DominantNote()}, r.Environment...) {
 		if note != "" {
 			fmt.Fprintln(w, Printable(note))
 		}

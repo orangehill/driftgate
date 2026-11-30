@@ -16,16 +16,38 @@ import (
 // from its dir (default the project root), with its stdin file as
 // standard input.
 func runCommand(ctx context.Context, p *config.Project, c config.Command, env []string, log io.Writer) error {
-	dir, stdin, err := p.CommandPaths(c)
+	dir, in, closeIn, err := commandSetup(p, c)
 	if err != nil {
 		return err
 	}
-	in, closeIn, err := openStdin(stdin)
-	if err != nil {
-		return fmt.Errorf("%s: %w", procx.Line(c.Run), err)
-	}
 	defer closeIn()
 	return state.RunIn(ctx, dir, in, c.Run, env, log)
+}
+
+// commandOutput runs a command as runCommand does and returns its standard
+// output. Its standard error is dropped and nothing of either is logged:
+// the environment command's output may hold secrets.
+func commandOutput(ctx context.Context, p *config.Project, c config.Command, env []string) ([]byte, error) {
+	dir, in, closeIn, err := commandSetup(p, c)
+	if err != nil {
+		return nil, err
+	}
+	defer closeIn()
+	return state.OutputIn(ctx, dir, in, c.Run, env)
+}
+
+// commandSetup resolves a command's folder and opens its stdin file
+// (CommandPaths), with the function that closes it.
+func commandSetup(p *config.Project, c config.Command) (string, io.Reader, func(), error) {
+	dir, stdin, err := p.CommandPaths(c)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	in, closeIn, err := openStdin(stdin)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("%s: %w", procx.Line(c.Run), err)
+	}
+	return dir, in, closeIn, nil
 }
 
 // openStdin opens the stdin file of a command (CommandPaths): a nil
@@ -42,11 +64,25 @@ func openStdin(path string) (io.Reader, func(), error) {
 }
 
 // checkAllCommands checks the commands a capture runs (checkCommands):
-// prepare, the guards when there are units (requests that change data),
-// and the command steps among all, the selected requests.
+// prepare, the environment command of each service the requests go to,
+// the guards when there are units (requests that change data), and the
+// command steps among all, the selected requests.
 func checkAllCommands(p *config.Project, all []catalog.Request, units []unit) error {
 	if err := checkCommands(p, "prepare", p.Prepare); err != nil {
 		return err
+	}
+	// The environment commands of the services the requests go to, as
+	// recordEnvironment runs them.
+	checked := map[string]bool{}
+	for _, req := range all {
+		t, err := p.TargetFor(req.Target)
+		if err != nil || t.Environment == nil || checked[req.Target] {
+			continue // an unknown service is refused where the catalog is read
+		}
+		checked[req.Target] = true
+		if err := checkCommands(p, "environment of "+config.ServiceLabel(req.Target), []config.Command{t.Environment.Command}); err != nil {
+			return err
+		}
 	}
 	if len(units) > 0 {
 		for _, g := range p.Guards {

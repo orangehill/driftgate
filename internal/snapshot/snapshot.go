@@ -183,7 +183,17 @@ type Meta struct {
 	// RowValues names the key the values of tracked rows were named under
 	// (secret.RowValues.ID); empty when the capture recorded no values.
 	RowValues string `json:"row_values,omitempty"`
+	// Environment is what target.environment read; EnvironmentKey names
+	// its key, the same kind of ID as RowValues (kept apart: RowValues is
+	// empty without row_tracking).
+	Environment    Environment `json:"environment,omitempty"`
+	EnvironmentKey string      `json:"environment_key,omitempty"`
 }
+
+// Environment is, per service and listed NAME (target.environment), the
+// keyed names of the values seen (secret.RowValues, never a value): one
+// for a capture, every one accepted for a baseline.
+type Environment map[string]map[string][]string
 
 // Concurrency is the decision of concurrency: auto for one service, with
 // its evidence.

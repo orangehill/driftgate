@@ -306,6 +306,9 @@ func Run(ctx context.Context, p *config.Project, cat *catalog.Catalog, opt Optio
 	if err := r.reloadTokens(ctx); err != nil {
 		return nil, err
 	}
+	if err := r.recordEnvironment(ctx); err != nil {
+		return nil, err
+	}
 	// The guards are checked once restore and prepare have set up the
 	// environment they check, before the first request, so one that fails
 	// stops the capture in seconds, not after the read-only requests; and
@@ -544,6 +547,7 @@ func (r *runner) markComplete(opt Options, created string, skip map[string]bool)
 	if r.tr.values != nil {
 		meta.RowValues = r.tr.values.ID()
 	}
+	meta.Environment, meta.EnvironmentKey = r.environment, r.envKey
 	if opt.ReadOnly {
 		// What it left out, as the catalog was: a comparison reads the
 		// list, not the catalog of its own time.
@@ -876,6 +880,10 @@ type runner struct {
 	retry    *retrying                // retries of the read-only phase; nil: none
 	out, log io.Writer
 	env      []string // added to the environment of the project's commands
+	// environment is what recordEnvironment named, per service and NAME,
+	// under the key envKey names.
+	environment snapshot.Environment
+	envKey      string
 
 	mu      sync.Mutex
 	timings map[string]int64

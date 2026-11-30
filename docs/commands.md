@@ -132,6 +132,12 @@ Lists the drift groups of the last comparison, with the `accept` command for eac
 |---|---|
 | `--group N`, `--show-private` | show one group with every request it touches; [common flags](#common-flags) |
 
+## show
+`driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. It writes nothing.
+| Flag | Meaning |
+|---|---|
+| `--show-private` | [common flags](#common-flags); without it a private body is only named |
+
 ## accept
 `driftgate accept <request|glob|group:N>…` takes drifts into the baseline, in mode `evolve` ([how](review.md#accept-expect-or-rebase)).
 | Flag | Meaning |
