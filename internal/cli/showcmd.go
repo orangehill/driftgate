@@ -39,8 +39,8 @@ func showCmd(args []string, out, errOut io.Writer) (int, error) {
 	if err != nil {
 		return 0, envErr(err)
 	}
-	if meta != nil && meta.Incomplete {
-		return 0, envErr(fmt.Errorf("%s is an incomplete capture (interrupted?); capture it again with --force", name))
+	if err := refuseIncomplete(meta, name); err != nil {
+		return 0, err
 	}
 	finish := func() error { return nil }
 	if b, ok := strings.CutPrefix(name, "baseline:"); ok {
@@ -89,7 +89,7 @@ func showCmd(args []string, out, errOut io.Writer) (int, error) {
 func writeBody(out io.Writer, body []byte) {
 	var b bytes.Buffer
 	switch {
-	case json.Valid(body) && json.Indent(&b, body, "", "  ") == nil:
+	case json.Indent(&b, body, "", "  ") == nil:
 		fmt.Fprintf(out, "%s\n", b.Bytes())
 	case utf8.Valid(body) && !bytes.ContainsRune(body, 0):
 		fmt.Fprintf(out, "%s\n", body)

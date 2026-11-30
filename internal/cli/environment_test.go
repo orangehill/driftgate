@@ -93,7 +93,7 @@ func TestEnvironmentNotRecorded(t *testing.T) {
 			t.Fatalf("capture %s: %d\n%s\n%s", tag, code, out, errOut)
 		}
 	}
-	if code, out, errOut := runCLI(t, "compare", "b", "--against", "capture:a", "--config", cfg); !strings.Contains(out, "the environment of the service was not recorded in capture:a nor capture:b (a project key is needed); capture again") {
+	if code, out, errOut := runCLI(t, "compare", "b", "--against", "capture:a", "--config", cfg); !strings.Contains(out, "the environment of the service was not recorded in capture:a nor capture:b; capture again (it needs the project key)") {
 		t.Errorf("exit %d\n%s\n%s", code, out, errOut)
 	}
 }
@@ -119,5 +119,66 @@ func TestMergeEnvironment(t *testing.T) {
 	}
 	if mergeEnvironment(bm, &snapshot.Meta{Environment: map[string]map[string][]string{"": {"A": {"w"}}}, EnvironmentKey: "other"}) {
 		t.Error("merged under another key")
+	}
+}
+
+// TestEnvironmentPartialCapture: a capture of one service is compared
+// with a set of both without a note on the other service's environment.
+func TestEnvironmentPartialCapture(t *testing.T) {
+	srv := httptest.NewServer(noDate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":1}`)
+	})))
+	t.Cleanup(srv.Close)
+	root := t.TempDir()
+	cfg := filepath.Join(root, "driftgate.yaml")
+	write(t, filepath.Join(root, "env.txt"), "APP_ENV=local\n")
+	write(t, cfg, fmt.Sprintf("version: 1\nproject: p\ntargets:\n  api:\n    base_url: %s\n    environment: [\"cat\", \"env.txt\"]\n  worker:\n    base_url: %s\n    environment: [\"cat\", \"env.txt\"]\n", srv.URL, srv.URL))
+	write(t, filepath.Join(root, "driftgate", "catalog.json"), `{"version":1,"requests":[
+		{"id":"news","target":"api","method":"GET","path":"/news","storage":"public"},
+		{"id":"jobs","target":"worker","method":"GET","path":"/jobs","storage":"public"}]}`)
+	t.Setenv("DRIFTGATE_STORE", filepath.Join(t.TempDir(), "store"))
+	t.Setenv(secret.EnvKey, base64.StdEncoding.EncodeToString(make([]byte, secret.KeySize)))
+	if code, out, errOut := runCLI(t, "capture", "all", "--config", cfg); code != ExitClean {
+		t.Fatalf("capture all: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "capture", "api", "--config", cfg, "--target", "api"); code != ExitClean {
+		t.Fatalf("capture api: %d\n%s\n%s", code, out, errOut)
+	}
+	if _, out, errOut := runCLI(t, "compare", "api", "--against", "capture:all", "--config", cfg, "--target", "api"); strings.Contains(out+errOut, "environment") {
+		t.Errorf("note on a service not captured:\n%s\n%s", out, errOut)
+	}
+}
+
+// TestEnvironmentAccepted: an accepted change made under another
+// environment takes that environment into the baseline: the next run has
+// no note.
+func TestEnvironmentAccepted(t *testing.T) {
+	root := t.TempDir()
+	env := filepath.Join(root, "env.txt")
+	srv := httptest.NewServer(noDate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		raw, _ := os.ReadFile(env)
+		fmt.Fprintf(w, `{"upstream":%q}`, strings.TrimSpace(string(raw)))
+	})))
+	t.Cleanup(srv.Close)
+	cfg := filepath.Join(root, "driftgate.yaml")
+	write(t, env, "UPSTREAM_URL=http://stub-one\n")
+	write(t, cfg, fmt.Sprintf("version: 1\nproject: p\nmode: evolve\ntarget:\n  base_url: %s\n  environment: [\"cat\", \"env.txt\"]\n", srv.URL))
+	write(t, filepath.Join(root, "driftgate", "catalog.json"), `{"version":1,"requests":[{"id":"news","method":"GET","path":"/news","storage":"public"}]}`)
+	t.Setenv("DRIFTGATE_STORE", filepath.Join(t.TempDir(), "store"))
+	t.Setenv(secret.EnvKey, base64.StdEncoding.EncodeToString(make([]byte, secret.KeySize)))
+	if code, out, errOut := runCLI(t, "run", "--config", cfg); code != ExitClean {
+		t.Fatalf("first run: %d\n%s\n%s", code, out, errOut)
+	}
+	write(t, env, "UPSTREAM_URL=http://stub-two\n")
+	if code, out, _ := runCLI(t, "run", "--config", cfg); code != ExitDrift || !strings.Contains(out, "differs between baseline:local and capture:") {
+		t.Fatalf("run under another environment: %d\n%s", code, out)
+	}
+	if code, out, errOut := runCLI(t, "accept", "news", "--reason", "the upstream moved", "--config", cfg); code != ExitClean {
+		t.Fatalf("accept: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "run", "--config", cfg); code != ExitClean || strings.Contains(out, "environment") {
+		t.Fatalf("run after accept: %d\n%s\n%s", code, out, errOut)
 	}
 }

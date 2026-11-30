@@ -14,14 +14,15 @@ import (
 )
 
 // envLine is a line of an environment command's output: NAME=value.
+// Other lines are ignored.
 var envLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.]*)=(.*)$`)
 
-// recordEnvironment runs the environment command of every service that
-// has one (target.environment) and keeps, per NAME, a keyed name of its
-// value (secret.RowValues), never the value. Without a project key
+// recordEnvironment runs the environment command of every service the
+// capture sends to (target.environment) and keeps, per NAME, a keyed name
+// of its value (secret.RowValues), never the value. Without a project key
 // nothing is recorded, as for row values.
 func (r *runner) recordEnvironment(ctx context.Context) error {
-	var namer *secret.RowValues
+	namer := r.tr.values
 	for name := range r.services {
 		t, _ := r.p.TargetFor(name)
 		if t.Environment == nil {
@@ -37,50 +38,27 @@ func (r *runner) recordEnvironment(ctx context.Context) error {
 				return envErr("environment: %v", err)
 			}
 			namer = key.RowValues()
-			r.envKey = namer.ID()
 		}
 		out, err := commandOutput(ctx, r.p, *t.Environment, r.env)
 		if err != nil {
 			// Only the exit status: the output may be the environment.
-			return envErr("environment of %s: %s: %v", ServiceName(name), procx.Line(t.Environment.Run), err)
+			return envErr("environment of %s: %s: %v (run it by hand to see why)", config.ServiceLabel(name), procx.Line(t.Environment.Run), err)
 		}
-		names := map[string]string{}
+		names := map[string][]string{}
 		sc := bufio.NewScanner(bytes.NewReader(out))
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
 			if m := envLine.FindStringSubmatch(sc.Text()); m != nil {
-				names[m[1]] = namer.Name("environment:"+name, m[1], m[2])
+				names[m[1]] = []string{namer.Name("environment:"+name, m[1], m[2])}
 			}
 		}
+		if sc.Err() != nil {
+			return envErr("environment of %s: a line longer than 1 MiB", config.ServiceLabel(name))
+		}
 		if r.environment == nil {
-			r.environment = map[string]map[string]string{}
+			r.environment, r.envKey = map[string]map[string][]string{}, namer.ID()
 		}
 		r.environment[name] = names
 	}
 	return nil
-}
-
-// commandOutput runs a command as runCommand does and returns its standard
-// output; its standard error is dropped, and nothing of either is logged.
-func commandOutput(ctx context.Context, p *config.Project, c config.Command, env []string) ([]byte, error) {
-	dir, stdin, err := p.CommandPaths(c)
-	if err != nil {
-		return nil, err
-	}
-	in, closeIn, err := openStdin(stdin)
-	if err != nil {
-		return nil, err
-	}
-	defer closeIn()
-	cmd := procx.Command(ctx, c.Run[0], c.Run[1:]...)
-	cmd.Dir, cmd.Stdin, cmd.Env = dir, in, append(secret.Environ(), env...)
-	return procx.Output(cmd)
-}
-
-// ServiceName names a service in a message: "the service" for the only one.
-func ServiceName(name string) string {
-	if name == "" {
-		return "the service"
-	}
-	return name
 }

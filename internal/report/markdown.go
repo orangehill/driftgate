@@ -48,6 +48,9 @@ func (r *Report) Markdown(maxDrifts int) string {
 	if r.Created != "" {
 		meta = append(meta, mdText(r.Created))
 	}
+	if made := r.MadeNote(); made != "" {
+		meta = append(meta, mdText(made))
+	}
 	for _, o := range r.Origins {
 		meta = append(meta, "origins "+mdText(o))
 	}
@@ -61,7 +64,7 @@ func (r *Report) Markdown(maxDrifts int) string {
 	}
 	// The expectations not met are named before what may be cut (ten at
 	// most): an expectation that held only in part is never left out.
-	for _, note := range []string{r.ReadOnlyBaselineNote(), r.NoBaselineNote(), r.PrivateNote(), r.HiddenNote(), r.NothingNote(), r.UnusedNote(), r.ResentNote(), r.ResultNotes(), r.TimingsNote(), r.RetryNote(), r.UnmetNote(), r.KindsNote(), r.RowValuesNote(), r.SameSecondNote(), r.DominantNote(), r.MadeNote(), r.EnvironmentNote(), r.NotCovered.CatalogLine()} {
+	for _, note := range []string{r.ReadOnlyBaselineNote(), r.NoBaselineNote(), r.PrivateNote(), r.HiddenNote(), r.NothingNote(), r.UnusedNote(), r.ResentNote(), r.ResultNotes(), r.TimingsNote(), r.RetryNote(), r.UnmetNote(), r.KindsNote(), r.RowValuesNote(), r.SameSecondNote(), r.DominantNote(), r.EnvironmentNote(), r.NotCovered.CatalogLine()} {
 		if note != "" {
 			fmt.Fprintf(&b, "\n> %s\n", mdText(note))
 		}

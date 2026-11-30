@@ -26,6 +26,8 @@ func (r *Report) MadeNote() string {
 // days.
 func span(d time.Duration) string {
 	switch {
+	case d < time.Minute:
+		return "less than a minute"
 	case d < time.Hour:
 		return plural(int(d.Round(time.Minute)/time.Minute), "minute")
 	case d < 48*time.Hour:

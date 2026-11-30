@@ -12,7 +12,7 @@ versioning. Read **Upgrading** before you update an existing project.
 
 - `driftgate show <tag> <request>` prints one stored response of a baseline or capture: its record, then its body. A private body is shown only with `--show-private`.
 - `compare`, `run` and the pull-request comment say when the compared set was made and how far from the other ("capture:new was made 2026-11-30 11:40 UTC, 2 days after capture:old"), so a capture left over from an earlier attempt shows.
-- `target.environment` asks the running application for its environment (`NAME=value` lines). A capture keeps keyed names of the values, never the values; a comparison names the NAMEs that differ between the two sets, so drift from a stale server environment is not taken for the code's. `capture --repeat` names values that change by themselves, and `accept` takes the capture's values into the baseline.
+- `target.environment` asks the running application for its environment (`NAME=value` lines). A capture keeps keyed names of the values, never the values, and a comparison names the NAMEs that differ, so drift from a stale server environment is not taken for the code's.
 
 ### Fixed
 

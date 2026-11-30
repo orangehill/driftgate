@@ -331,6 +331,15 @@ func (c Config) AllowHostLists() [][]string {
 	return out
 }
 
+// ServiceLabel names a service in a message: "the service" for the only
+// one, whose name is empty.
+func ServiceLabel(name string) string {
+	if name == "" {
+		return "the service"
+	}
+	return name
+}
+
 // TargetNames lists the services in name order.
 func (c Config) TargetNames() []string {
 	var out []string

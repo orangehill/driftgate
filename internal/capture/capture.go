@@ -547,15 +547,7 @@ func (r *runner) markComplete(opt Options, created string, skip map[string]bool)
 	if r.tr.values != nil {
 		meta.RowValues = r.tr.values.ID()
 	}
-	if r.environment != nil {
-		meta.Environment, meta.EnvironmentKey = map[string]map[string][]string{}, r.envKey
-		for service, names := range r.environment {
-			meta.Environment[service] = map[string][]string{}
-			for n, v := range names {
-				meta.Environment[service][n] = []string{v}
-			}
-		}
-	}
+	meta.Environment, meta.EnvironmentKey = r.environment, r.envKey
 	if opt.ReadOnly {
 		// What it left out, as the catalog was: a comparison reads the
 		// list, not the catalog of its own time.
@@ -890,7 +882,7 @@ type runner struct {
 	env      []string // added to the environment of the project's commands
 	// environment is what recordEnvironment named, per service and NAME,
 	// under the key envKey names.
-	environment map[string]map[string]string
+	environment map[string]map[string][]string
 	envKey      string
 
 	mu      sync.Mutex

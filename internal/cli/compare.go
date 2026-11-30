@@ -105,6 +105,14 @@ func loadProject(path string) (*config.Project, *catalog.Catalog, *allowlist.Lis
 	return p, cat, allow, nil
 }
 
+// refuseIncomplete refuses a capture that has not finished (Meta.Incomplete).
+func refuseIncomplete(meta *snapshot.Meta, name string) error {
+	if meta != nil && meta.Incomplete {
+		return envErr(fmt.Errorf("%s is an incomplete capture (interrupted?); capture it again with --force", name))
+	}
+	return nil
+}
+
 // loadForGenerate reads the catalog generate starts from: a project
 // whose catalog file does not exist yet (a driftgate.yaml written by hand,
 // without init) starts from an empty one, which generate --write creates.
@@ -278,7 +286,7 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 	unreliable := false          // the capture compared was made with --skip-fingerprint-check
 	var notSent map[string]bool  // requests a read-only capture did not send
 	var baseLeft map[string]bool // requests a read-only set compared against did not send
-	var created [2]string        // when the base and the compared set were made
+	var metas [2]*snapshot.Meta  // of the base and the compared set
 	for _, s := range []struct {
 		set  *snapshot.Set
 		name string
@@ -287,13 +295,13 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 		if err != nil {
 			return 0, envErr(err)
 		}
-		if meta != nil && s.set == base {
-			created[0] = meta.Created
-		} else if meta != nil {
-			created[1] = meta.Created
+		if s.set == base {
+			metas[0] = meta
+		} else {
+			metas[1] = meta
 		}
-		if meta != nil && meta.Incomplete {
-			return 0, envErr(fmt.Errorf("%s is an incomplete capture (interrupted?); capture it again with --force", s.name))
+		if err := refuseIncomplete(meta, s.name); err != nil {
+			return 0, err
 		}
 		if meta != nil && meta.Unreliable && s.set == cur {
 			unreliable = true
@@ -326,10 +334,7 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 	if err != nil {
 		return stop(envErr(err))
 	}
-	envNotes, err := environmentNotes(p, namedSet{base, baseName}, namedSet{cur, curName})
-	if err != nil {
-		return stop(envErr(err))
-	}
+	envNotes := environmentNotes(p, metas[0], metas[1], baseName, curName)
 	if err := rowValuesKey(namedSet{base, baseName}, namedSet{cur, curName}); err != nil {
 		return stop(err)
 	}
@@ -429,7 +434,9 @@ func compareSets(p *config.Project, cat *catalog.Catalog, allow *allowlist.List,
 			r.Baseline = ""
 		}
 		r.Level, r.Mode, r.Created = p.Level.String(), p.Mode, time.Now().UTC().Format(time.RFC3339)
-		r.AgainstCreated, r.TagCreated = created[0], created[1]
+		if metas[0] != nil && metas[1] != nil {
+			r.AgainstCreated, r.TagCreated = metas[0].Created, metas[1].Created
+		}
 		r.Environment = envNotes
 		r.SkipPrivate = o.skipPrivate
 		r.Origins = notes

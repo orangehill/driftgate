@@ -117,7 +117,7 @@ folder without a shell. Write a shell explicitly: `["sh", "-c", "…"]`.
 | `retry` | `0`–`3` | how often a read-only request that failed under load is sent again; default `1` |
 | `environment` | command | asks the running application for its environment as `NAME=value` lines; a comparison names the NAMEs that differ |
 
-`environment` must ask the server that answers, not start a new process: a debug route (`["curl", "-sf", "http://localhost:8000/_env"]`) or the server process's variables. Keep it to the names that matter and that stay the same between runs; `capture --repeat` names any that change. DriftGate keeps only keyed names of the values (it needs the project key), never the values, and a differing environment is a note, not a drift. For a remote service, the command must reach that server.
+`environment` must ask the server that answers, not start a new process: a debug route (`["curl", "-sf", "http://localhost:8000/_env"]`) or the server process's variables. Other lines are ignored. Keep it to the names that matter and that stay the same between runs; `capture --repeat` names any that change. DriftGate keeps only keyed names of the values (it needs the project key), never the values, and a differing environment is a note, not a drift. For a remote service, the command must reach that server.
 
 ### Identities and tokens
 

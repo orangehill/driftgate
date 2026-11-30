@@ -39,6 +39,9 @@ func (c *commandHelp) allFlags() []flagHelp {
 	return append(append([]flagHelp{}, c.flags...), configFlag)
 }
 
+// showPrivateFlag is --show-private of compare, review and show.
+var showPrivateFlag = flagHelp{name: "show-private", text: "show values from private bodies, on your own machine only (never kept)"}
+
 const (
 	targetText = "work on this service only (repeatable or comma-separated; targets: in driftgate.yaml)"
 	formats    = "text|json|junit|markdown"
@@ -124,7 +127,7 @@ var commands = []commandHelp{
 		{name: "format", arg: formats, text: "output format (default text)"},
 		{name: "max-drifts", arg: "N", text: maxDriftsText},
 		{name: "skip-fingerprint-check", text: "compare captures made with the same flag"},
-		{name: "show-private", text: "show values from private bodies, on your own machine only (never kept)"},
+		showPrivateFlag,
 		{name: "skip-private", text: "accept that private bodies not on this machine are not compared (their status, headers and side effects are); without it the result is incomplete (exit 3)"},
 		{name: "target", arg: "<service>", text: targetText},
 	}},
@@ -139,10 +142,10 @@ var commands = []commandHelp{
 	}},
 	{name: "review", doc: "commands.md#review", summary: "drift groups of the last comparison, with the accept command for each", flags: []flagHelp{
 		{name: "group", arg: "N", text: "show this group with every request it touches"},
-		{name: "show-private", text: "show values from private bodies, on your own machine only (never kept)"},
+		showPrivateFlag,
 	}},
 	{name: "show", doc: "commands.md#show", args: "<tag> <request>", summary: "one stored response of a baseline or capture: its record, then its body", flags: []flagHelp{
-		{name: "show-private", text: "show values from private bodies, on your own machine only (never kept)"},
+		showPrivateFlag,
 	}},
 	{name: "accept", doc: "commands.md#accept", args: "<request|glob|group:N>...", summary: "takes drifts of the last comparison into its baseline (mode evolve), with a reason in the acceptance log", flags: []flagHelp{
 		{name: "reason", arg: `"…"`, text: "why the change is right", required: true},

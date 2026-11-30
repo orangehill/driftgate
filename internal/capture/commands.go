@@ -9,6 +9,7 @@ import (
 	"github.com/orangehill/driftgate/internal/catalog"
 	"github.com/orangehill/driftgate/internal/config"
 	"github.com/orangehill/driftgate/internal/procx"
+	"github.com/orangehill/driftgate/internal/secret"
 	"github.com/orangehill/driftgate/internal/state"
 )
 
@@ -16,16 +17,40 @@ import (
 // from its dir (default the project root), with its stdin file as
 // standard input.
 func runCommand(ctx context.Context, p *config.Project, c config.Command, env []string, log io.Writer) error {
-	dir, stdin, err := p.CommandPaths(c)
+	dir, in, closeIn, err := commandSetup(p, c)
 	if err != nil {
 		return err
 	}
-	in, closeIn, err := openStdin(stdin)
-	if err != nil {
-		return fmt.Errorf("%s: %w", procx.Line(c.Run), err)
-	}
 	defer closeIn()
 	return state.RunIn(ctx, dir, in, c.Run, env, log)
+}
+
+// commandOutput runs a command as runCommand does and returns its standard
+// output. Its standard error is dropped and nothing of either is logged:
+// the environment command's output may hold secrets.
+func commandOutput(ctx context.Context, p *config.Project, c config.Command, env []string) ([]byte, error) {
+	dir, in, closeIn, err := commandSetup(p, c)
+	if err != nil {
+		return nil, err
+	}
+	defer closeIn()
+	cmd := procx.Command(ctx, c.Run[0], c.Run[1:]...)
+	cmd.Dir, cmd.Stdin, cmd.Env = dir, in, append(secret.Environ(), env...)
+	return procx.Output(cmd)
+}
+
+// commandSetup resolves a command's folder and opens its stdin file
+// (CommandPaths), with the function that closes it.
+func commandSetup(p *config.Project, c config.Command) (string, io.Reader, func(), error) {
+	dir, stdin, err := p.CommandPaths(c)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	in, closeIn, err := openStdin(stdin)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("%s: %w", procx.Line(c.Run), err)
+	}
+	return dir, in, closeIn, nil
 }
 
 // openStdin opens the stdin file of a command (CommandPaths): a nil
@@ -48,9 +73,13 @@ func checkAllCommands(p *config.Project, all []catalog.Request, units []unit) er
 	if err := checkCommands(p, "prepare", p.Prepare); err != nil {
 		return err
 	}
-	for name, t := range p.Services() {
-		if t.Environment != nil {
-			if err := checkCommands(p, "environment of "+ServiceName(name), []config.Command{*t.Environment}); err != nil {
+	// The environment commands of the services the requests go to, as
+	// recordEnvironment runs them.
+	checked := map[string]bool{}
+	for _, req := range all {
+		if t, err := p.TargetFor(req.Target); err == nil && t.Environment != nil && !checked[req.Target] {
+			checked[req.Target] = true
+			if err := checkCommands(p, "environment of "+config.ServiceLabel(req.Target), []config.Command{*t.Environment}); err != nil {
 				return err
 			}
 		}

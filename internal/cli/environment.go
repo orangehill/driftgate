@@ -8,66 +8,58 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/orangehill/driftgate/internal/capture"
 	"github.com/orangehill/driftgate/internal/config"
 	"github.com/orangehill/driftgate/internal/snapshot"
 )
 
 // environmentNotes compares the environments two sets recorded
-// (target.environment): per service, the NAMEs whose value the compared
-// set saw and the base never did, and the NAMEs only one side has. Only
-// names, never values. It also says when a side did not record a service
-// the configuration asks for, or named it under another key.
-func environmentNotes(p *config.Project, base, cur namedSet) ([]string, error) {
-	bm, err := base.set.Meta()
-	if err != nil {
-		return nil, err
+// (target.environment), for each service both sent requests to: the NAMEs
+// whose value the compared set saw and the base never did (a new NAME
+// too). Only names, never values. It also says when a side did not record
+// a service the configuration asks for, or named it under another key.
+func environmentNotes(p *config.Project, bm, cm *snapshot.Meta, baseName, curName string) []string {
+	if bm == nil || cm == nil {
+		return nil
 	}
-	cm, err := cur.set.Meta()
-	if err != nil {
-		return nil, err
-	}
-	var be, ce map[string]map[string][]string
-	if bm != nil {
-		be = bm.Environment
-	}
-	if cm != nil {
-		ce = cm.Environment
-	}
-	if be != nil && ce != nil && bm.EnvironmentKey != cm.EnvironmentKey {
-		return []string{fmt.Sprintf("the environment was not compared: %s and %s named it under different project keys", base.name, cur.name)}, nil
+	if bm.Environment != nil && cm.Environment != nil && bm.EnvironmentKey != cm.EnvironmentKey {
+		return []string{fmt.Sprintf("the environment was not compared: %s and %s named it under different project keys", baseName, curName)}
 	}
 	var notes []string
 	for _, s := range p.TargetNames() {
 		t, _ := p.TargetFor(s)
 		s = p.Canonical(s)
-		b, c := be[s], ce[s]
-		switch {
-		case t.Environment == nil:
+		_, inBase := bm.Origins[s]
+		_, inCur := cm.Origins[s]
+		if t.Environment == nil || !inBase || !inCur {
 			continue
-		case b == nil || c == nil:
+		}
+		b, c := bm.Environment[s], cm.Environment[s]
+		if b == nil || c == nil {
 			var missing []string
 			if b == nil {
-				missing = append(missing, base.name)
+				missing = append(missing, baseName)
 			}
 			if c == nil {
-				missing = append(missing, cur.name)
+				missing = append(missing, curName)
 			}
-			notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s (a project key is needed); capture again", capture.ServiceName(s), strings.Join(missing, " nor ")))
+			notes = append(notes, fmt.Sprintf("the environment of %s was not recorded in %s; capture again (it needs the project key)", config.ServiceLabel(s), strings.Join(missing, " nor ")))
 			continue
 		}
 		var differ []string
-		for n := range keysOf(b, c) {
-			if seen := b[n]; len(c[n]) == 0 || len(seen) == 0 || !slices.Contains(seen, c[n][0]) {
+		for n, vals := range c {
+			// The compared set is a capture: one value per NAME. A NAME
+			// only the base has is not noted, so one an accepted change
+			// left out does not note forever.
+			if !slices.Contains(b[n], vals[0]) {
 				differ = append(differ, n)
 			}
 		}
 		if len(differ) > 0 {
 			sort.Strings(differ)
-			notes = append(notes, fmt.Sprintf("the environment of %s differs between %s and %s in %s: drifts may come from it, not from the code", capture.ServiceName(s), base.name, cur.name, listIDs(differ)))
+			notes = append(notes, fmt.Sprintf("the environment of %s differs between %s and %s in %s: drifts may come from it, not from the code", config.ServiceLabel(s), baseName, curName, listIDs(differ)))
 		}
 	}
-	return notes, nil
+	return notes
 }
 
 // environmentRepeat names the environment NAMEs whose value changed between
@@ -83,16 +75,19 @@ func environmentRepeat(out io.Writer, p *config.Project, tags []string) (bool, e
 			return false, failed(err)
 		}
 		m, err := set.Meta()
-		if err != nil || m == nil {
-			return false, err
+		if err != nil {
+			return false, envErr(err)
+		}
+		if m == nil {
+			return false, envErr(fmt.Errorf("capture %s has no meta.json", tag))
 		}
 		if i == 0 {
 			first = m.Environment
 			continue
 		}
-		for s, names := range m.Environment {
-			for n := range keysOf(first[s], names) {
-				if !slices.Equal(first[s][n], names[n]) && !slices.Contains(volatile[s], n) {
+		for s := range keysOf(first, m.Environment) {
+			for n := range keysOf(first[s], m.Environment[s]) {
+				if !slices.Equal(first[s][n], m.Environment[s][n]) && !slices.Contains(volatile[s], n) {
 					volatile[s] = append(volatile[s], n)
 				}
 			}
@@ -101,7 +96,7 @@ func environmentRepeat(out io.Writer, p *config.Project, tags []string) (bool, e
 	for _, s := range slices.Sorted(maps.Keys(volatile)) {
 		sort.Strings(volatile[s])
 		fmt.Fprintf(out, "\nthe environment of %s changed between the runs in %s: leave %s out of its environment command\n",
-			capture.ServiceName(s), listIDs(volatile[s]), plural(len(volatile[s]), "it", "them"))
+			config.ServiceLabel(s), listIDs(volatile[s]), plural(len(volatile[s]), "it", "them"))
 	}
 	return len(volatile) > 0, nil
 }
@@ -134,7 +129,7 @@ func mergeEnvironment(bm, cm *snapshot.Meta) bool {
 }
 
 // keysOf is the set of the keys of two maps.
-func keysOf(a, b map[string][]string) map[string]bool {
+func keysOf[V any](a, b map[string]V) map[string]bool {
 	out := map[string]bool{}
 	for k := range a {
 		out[k] = true
