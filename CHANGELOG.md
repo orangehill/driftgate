@@ -8,6 +8,10 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ## [Unreleased]
 
+### Fixed
+
+- On MySQL and MariaDB with `lower_case_table_names=2` (the macOS default), the state fingerprint now matches a table of mixed case to its checksum, which the server reports in lower case. Before, such tables had no checksum and `run` stopped with a fingerprint mismatch.
+
 ## [1.2.0] - 2026-11-30
 
 ### Added

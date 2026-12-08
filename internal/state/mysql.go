@@ -848,7 +848,7 @@ func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string,
 				rows.Close()
 				return nil, err
 			}
-			sums[strings.TrimPrefix(name, prefix)] = sum.String
+			sums[checksumName(name, prefix, tables[start:end])] = sum.String
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -856,6 +856,36 @@ func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string,
 		}
 	}
 	return sums, nil
+}
+
+// checksumName is the table a CHECKSUM TABLE result row names (name, as
+// db.table; prefix is "db."), spelled as it was requested (tables). With
+// lower_case_table_names=2 (macOS) the server answers a table of mixed case
+// in lower case: an exact name is taken first, and otherwise the one
+// requested name that matches without regard to case. Two requested names
+// that differ only in case leave the row as the server named it, so neither
+// table takes the other's checksum.
+func checksumName(name, prefix string, tables []string) string {
+	t := strings.TrimPrefix(name, prefix)
+	if t == name && len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+		t = name[len(prefix):]
+	}
+	match := ""
+	for _, r := range tables {
+		if r == t {
+			return r
+		}
+		if strings.EqualFold(r, t) {
+			if match != "" {
+				return t
+			}
+			match = r
+		}
+	}
+	if match != "" {
+		return match
+	}
+	return t
 }
 
 // virtualColumn and generatedColumn find a VIRTUAL generated column, and
