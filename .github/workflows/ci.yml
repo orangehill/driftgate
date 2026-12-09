@@ -249,6 +249,46 @@ jobs:
         if: runner.os == 'Linux'
         run: go test -run='^$' -fuzz=FuzzSQLiteRestore -fuzztime=60s ./internal/state/
 
+  # MySQL 8.4 and MariaDB 11.4 on macOS, whose file system ignores case:
+  # both run with lower_case_table_names=2 (the macOS default), which no
+  # Linux job can. A table keeps the case it was made with, but the server
+  # names it in lower case in CHECKSUM TABLE, its write counters, foreign
+  # keys and view definitions (the mixed case tests of internal/state).
+  # Also for pull requests. The tests expect root@'%', as in the
+  # containers of the jobs above.
+  mysql-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      DRIFTGATE_TEST_MYSQL: mysql://root:dg@127.0.0.1:3306/,mysql://root:dg@127.0.0.1:3307/
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: Start MySQL and MariaDB
+        run: |
+          brew install mysql@8.4 mariadb@11.4
+          my=$(brew --prefix mysql@8.4)/bin maria=$(brew --prefix mariadb@11.4)/bin
+          $my/mysqld --initialize-insecure --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql"
+          $my/mysqld --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql" --port=3306 --bind-address=127.0.0.1 \
+            --socket="$RUNNER_TEMP/mysql.sock" --mysqlx=OFF --log-error="$RUNNER_TEMP/mysql.err" &
+          $maria/mariadb-install-db --auth-root-authentication-method=normal --lower-case-table-names=2 --datadir="$RUNNER_TEMP/maria" >/dev/null
+          $maria/mariadbd --lower-case-table-names=2 --userstat=1 --datadir="$RUNNER_TEMP/maria" --port=3307 --bind-address=127.0.0.1 \
+            --socket="$RUNNER_TEMP/maria.sock" --log-error="$RUNNER_TEMP/maria.err" &
+          for i in $(seq 60); do
+            $my/mysql -uroot -h127.0.0.1 -P3306 -e "SELECT 1" >/dev/null 2>&1 && $maria/mariadb -uroot -h127.0.0.1 -P3307 -e "SELECT 1" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          $my/mysql -uroot -h127.0.0.1 -P3306 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER 'root'@'localhost'"
+          drop=$($maria/mariadb -uroot -h127.0.0.1 -P3307 -N -e "SELECT GROUP_CONCAT(CONCAT('root@', QUOTE(host))) FROM mysql.user WHERE user = 'root'")
+          $maria/mariadb -uroot -h127.0.0.1 -P3307 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER $drop"
+          for p in 3306 3307; do $my/mysql -uroot -pdg -h127.0.0.1 -P$p -e "SELECT VERSION(), @@lower_case_table_names, CURRENT_USER()"; done
+      - name: Test
+        run: go test -count=1 -timeout "$GO_TEST_TIMEOUT" ./internal/state/
+
   # SQL Server: the driver's tests against SQL Server 2022 (Developer), also
   # for pull requests, with the race detector; the end-to-end and crash
   # tests (the whole matrix outside pull requests), the restore fuzzer, and

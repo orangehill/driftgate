@@ -89,6 +89,7 @@ type MySQL struct {
 	reused  bool
 	server  string // mysql or mariadb, once known (mariadb)
 	version string // VERSION(), with server
+	fold    bool   // lower_case_table_names is not 0, with server (see tableNames)
 	mode    string // how full fingerprints find the changed tables
 	// checked lists the tables the last fingerprint checksummed by their
 	// counters (nil: all or none); noTables turns the counters off (tests).
@@ -388,7 +389,14 @@ var autoIncrement = lazy.Regexp(` AUTO_INCREMENT=(\d+)`)
 
 // localView rewrites a view definition that names its own database (MySQL
 // writes `db`.`table`) so it can be compared and created in another database.
-func localView(def, db string) string { return strings.ReplaceAll(def, qi(db)+".", "") }
+// fold: as MySQL.fold; such a server writes the database in lower case.
+func localView(def, db string, fold bool) string {
+	def = strings.ReplaceAll(def, qi(db)+".", "")
+	if fold {
+		def = strings.ReplaceAll(def, qi(strings.ToLower(db))+".", "")
+	}
+	return def
+}
 
 // Fingerprint hashes the working database. A full fingerprint first reads the
 // server's write counters: when none moved since the last full fingerprint,
@@ -636,12 +644,17 @@ func (m *MySQL) fingerprintOnce(ctx context.Context, c *sql.Conn, db string, ite
 		return nil, err
 	}
 	shown = shown[len(tables):]
+	if len(views) > 0 {
+		if _, err := m.mariadb(ctx, c); err != nil { // m.fold, for localView
+			return nil, err
+		}
+	}
 	for i, v := range views {
 		r := shown[i]
 		if format >= 2 {
-			f["view:"+v] = hash([]byte(localView(r["Create View"], db) + "\x00" + r["collation_connection"]))
+			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold) + "\x00" + r["collation_connection"]))
 		} else {
-			f["view:"+v] = hash([]byte(localView(r["Create View"], db)))
+			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold)))
 		}
 	}
 	shown = shown[len(views):]
@@ -750,6 +763,7 @@ func (m *MySQL) checksums(ctx context.Context, c *sql.Conn, db string, tables []
 	if err != nil {
 		return nil, err
 	}
+	names := newTableNames(m.fold, tables)
 	sizes := map[string]int64{}
 	if len(tables) > 1 {
 		var err error
@@ -789,7 +803,7 @@ func (m *MySQL) checksums(ctx context.Context, c *sql.Conn, db string, tables []
 				}
 				defer conn.Close()
 			}
-			got, err := checksumGroup(ctx, conn, db, group, defs, mariadb)
+			got, err := checksumGroup(ctx, conn, db, group, defs, mariadb, names)
 			if err != nil {
 				errs[g] = err
 				return
@@ -807,7 +821,8 @@ func (m *MySQL) checksums(ctx context.Context, c *sql.Conn, db string, tables []
 // EXTENDED; one statement for many tables saves a round trip each. A table
 // whose definition (in defs) has a VIRTUAL generated column, or on MariaDB
 // (mariadb) any generated column, is checksummed by storedChecksum instead.
-func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string, defs map[string]string, mariadb bool) (map[string]string, error) {
+// names gives the rows' table names back as tables spells them.
+func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string, defs map[string]string, mariadb bool, names tableNames) (map[string]string, error) {
 	generated := virtualColumn()
 	if mariadb {
 		generated = generatedColumn()
@@ -830,14 +845,13 @@ func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string,
 		sums[t] = sum
 	}
 	tables = plain
-	prefix := db + "."
 	for start := 0; start < len(tables); start += 200 {
 		end := min(start+200, len(tables))
-		names := make([]string, 0, end-start)
+		list := make([]string, 0, end-start)
 		for _, t := range tables[start:end] {
-			names = append(names, qi(db)+"."+qi(t))
+			list = append(list, qi(db)+"."+qi(t))
 		}
-		rows, err := c.QueryContext(ctx, "CHECKSUM TABLE "+strings.Join(names, ", ")+" EXTENDED")
+		rows, err := c.QueryContext(ctx, "CHECKSUM TABLE "+strings.Join(list, ", ")+" EXTENDED")
 		if err != nil {
 			return nil, err
 		}
@@ -848,7 +862,7 @@ func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string,
 				rows.Close()
 				return nil, err
 			}
-			sums[checksumName(name, prefix, tables[start:end])] = sum.String
+			sums[names.of(names.trim(name, db))] = sum.String
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -856,36 +870,6 @@ func checksumGroup(ctx context.Context, c *sql.Conn, db string, tables []string,
 		}
 	}
 	return sums, nil
-}
-
-// checksumName is the table a CHECKSUM TABLE result row names (name, as
-// db.table; prefix is "db."), spelled as it was requested (tables). With
-// lower_case_table_names=2 (macOS) the server answers a table of mixed case
-// in lower case: an exact name is taken first, and otherwise the one
-// requested name that matches without regard to case. Two requested names
-// that differ only in case leave the row as the server named it, so neither
-// table takes the other's checksum.
-func checksumName(name, prefix string, tables []string) string {
-	t := strings.TrimPrefix(name, prefix)
-	if t == name && len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-		t = name[len(prefix):]
-	}
-	match := ""
-	for _, r := range tables {
-		if r == t {
-			return r
-		}
-		if strings.EqualFold(r, t) {
-			if match != "" {
-				return t
-			}
-			match = r
-		}
-	}
-	if match != "" {
-		return match
-	}
-	return t
 }
 
 // virtualColumn and generatedColumn find a VIRTUAL generated column, and
@@ -1031,6 +1015,9 @@ func dropObject(ctx context.Context, c *sql.Conn, db, name, kind string) error {
 // known holds definitions of src already read (Seed), which are not read
 // again.
 func (m *MySQL) copyObjects(ctx context.Context, c *sql.Conn, src, dst string, tables, views, sequences, triggers []string, known map[showReq]map[string]string) (map[string]int64, error) {
+	if _, err := m.mariadb(ctx, c); err != nil { // m.fold, for localView
+		return nil, err
+	}
 	if _, err := c.ExecContext(ctx, "USE "+qi(dst)); err != nil {
 		return nil, err
 	}
@@ -1136,7 +1123,7 @@ func (m *MySQL) copyObjects(ctx context.Context, c *sql.Conn, src, dst string, t
 	pending := map[string]viewDef{}
 	for i, v := range srcViews {
 		if r := viewShown[i]; r != nil {
-			pending[v] = viewDef{localView(r["Create View"], src), r["collation_connection"]}
+			pending[v] = viewDef{localView(r["Create View"], src, m.fold), r["collation_connection"]}
 		}
 	}
 

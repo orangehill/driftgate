@@ -662,7 +662,7 @@ func testMySQLVirtualColumns(t *testing.T, dsn string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sums, err := checksumGroup(ctx, c, work, []string{"v", "st", "digits"}, defs, mariadb)
+	sums, err := checksumGroup(ctx, c, work, []string{"v", "st", "digits"}, defs, mariadb, newTableNames(m.fold, []string{"v", "st", "digits"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -881,8 +881,9 @@ func TestMySQLWriteCheck(t *testing.T) {
 	for _, dsn := range mysqlServers(t) {
 		u, _ := url.Parse(dsn)
 		// Separate databases; the per-table runs wait for whole seconds.
-		t.Run(u.Host, func(t *testing.T) { t.Parallel(); testMySQLWriteCheck(t, dsn, false) })
-		t.Run(u.Host+"/without per-table counters", func(t *testing.T) { t.Parallel(); testMySQLWriteCheck(t, dsn, true) })
+		t.Run(u.Host, func(t *testing.T) { t.Parallel(); testMySQLWriteCheck(t, dsn, false, false) })
+		t.Run(u.Host+"/without per-table counters", func(t *testing.T) { t.Parallel(); testMySQLWriteCheck(t, dsn, true, false) })
+		t.Run(u.Host+"/mixed case", func(t *testing.T) { t.Parallel(); testMySQLWriteCheck(t, dsn, false, true) })
 	}
 }
 
@@ -915,24 +916,66 @@ var writeCheckSchema = []string{
 	"CREATE TRIGGER audit_tally AFTER INSERT ON audit FOR EACH ROW UPDATE b STRAIGHT_JOIN tally SET tally.n = tally.n + 1 WHERE b.id = 1",
 }
 
+// mixedCaseSchema is writeCheckSchema with the tables p and c created as P
+// and C, which the foreign keys and the writes still name in lower case: as
+// a migration may on a server that compares table names without case
+// (lower_case_table_names 2, macOS, or 1, Windows). The server reports such
+// a table in lower case to CHECKSUM TABLE, its write counters and the keys
+// that reference it. Skipped on a server with lower_case_table_names=0.
+func mixedCaseSchema(t *testing.T, root *sql.DB) []string {
+	t.Helper()
+	var lower int
+	if err := root.QueryRow("SELECT @@lower_case_table_names").Scan(&lower); err != nil {
+		t.Fatal(err)
+	}
+	if lower == 0 {
+		t.Skip("lower_case_table_names=0: table names differ by case")
+	}
+	out := make([]string, len(writeCheckSchema))
+	for i, s := range writeCheckSchema {
+		s = strings.Replace(s, "CREATE TABLE p (", "CREATE TABLE P (", 1)
+		out[i] = strings.Replace(s, "CREATE TABLE c (", "CREATE TABLE C (", 1)
+	}
+	return out
+}
+
+// readAgain is the tables the last fingerprint checksummed (m.checked) in
+// lower case, as the tests name them.
+func readAgain(m *MySQL) []string {
+	if m.checked == nil {
+		return nil
+	}
+	out := make([]string, len(m.checked))
+	for i, t := range m.checked {
+		out[i] = strings.ToLower(t)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // testMySQLWriteCheck: a fingerprint the write counters let through equals
 // the one read in full, after every kind of change; with nothing written it
 // is not read again. With per-table counters only the written tables (and
-// those their foreign keys reach) are checksummed again.
-func testMySQLWriteCheck(t *testing.T, dsn string, noTables bool) {
+// those their foreign keys reach) are checksummed again. mixed: in a
+// database of mixed case, with mixedCaseSchema.
+func testMySQLWriteCheck(t *testing.T, dsn string, noTables, mixed bool) {
 	ctx := context.Background()
 	work := "dgt_writes"
 	if noTables {
 		work = "dgt_writes_off"
 	}
 	root := mysqlAdmin(t, dsn, "")
+	schema := writeCheckSchema
+	if mixed {
+		work, schema = "DGT_Writes_Case", mixedCaseSchema(t, root)
+	}
 	mustExec(t, root, "DROP DATABASE IF EXISTS "+work, "CREATE DATABASE "+work)
 	t.Cleanup(func() { root.Exec("DROP DATABASE IF EXISTS " + work) })
 	db := mysqlAdmin(t, dsn, work)
 	var version string
 	db.QueryRow("SELECT VERSION()").Scan(&version)
 	mariadb := dbx.IsMariaDB(version)
-	mustExec(t, db, writeCheckSchema...)
+	mustExec(t, db, schema...)
 	var log strings.Builder
 	m, err := NewMySQL(Options{Name: "db", DSN: dsn, Working: work, Log: &log})
 	if err != nil {
@@ -1128,7 +1171,7 @@ func testMySQLWriteCheck(t *testing.T, dsn string, noTables bool) {
 			// Tables written in the second of the last reading are read
 			// again too (see written); minimal reads are checked below.
 			for _, want := range w.read {
-				if !contains(m.checked, want) {
+				if !contains(readAgain(m), want) {
 					t.Errorf("after %s read again %v, want %v", w.sql, m.checked, w.read)
 				}
 			}
@@ -1186,18 +1229,23 @@ func testMySQLWriteCheck(t *testing.T, dsn string, noTables bool) {
 func TestMySQLRestoreKeepsCounters(t *testing.T) {
 	for _, dsn := range mysqlServers(t) {
 		u, _ := url.Parse(dsn)
-		t.Run(u.Host, func(t *testing.T) { testMySQLRestoreKeepsCounters(t, dsn) })
+		t.Run(u.Host, func(t *testing.T) { testMySQLRestoreKeepsCounters(t, dsn, false) })
+		t.Run(u.Host+"/mixed case", func(t *testing.T) { testMySQLRestoreKeepsCounters(t, dsn, true) })
 	}
 }
 
-func testMySQLRestoreKeepsCounters(t *testing.T, dsn string) {
+func testMySQLRestoreKeepsCounters(t *testing.T, dsn string, mixed bool) {
 	ctx := context.Background()
 	work, pristine := "dgt_rcount", "dgt_rcount_pristine"
 	root := mysqlAdmin(t, dsn, "")
+	schema := writeCheckSchema
+	if mixed {
+		work, pristine, schema = "DGT_RCount_Case", "DGT_RCount_Case_pristine", mixedCaseSchema(t, root)
+	}
 	mustExec(t, root, "DROP DATABASE IF EXISTS "+work, "DROP DATABASE IF EXISTS "+pristine, "CREATE DATABASE "+work)
 	t.Cleanup(func() { root.Exec("DROP DATABASE IF EXISTS " + work); root.Exec("DROP DATABASE IF EXISTS " + pristine) })
 	db := mysqlAdmin(t, dsn, work)
-	mustExec(t, db, writeCheckSchema...)
+	mustExec(t, db, schema...)
 	m, err := NewMySQL(Options{Name: "db", DSN: dsn, Working: work, Pristine: pristine})
 	if err != nil {
 		t.Fatal(err)
@@ -1259,14 +1307,14 @@ func testMySQLRestoreKeepsCounters(t *testing.T, dsn string) {
 			want := []string{"untouched"}
 			for _, it := range changed {
 				if tb, ok := strings.CutPrefix(it, "table:"); ok {
-					want = append(want, tb)
+					want = append(want, strings.ToLower(tb))
 				}
 			}
 			if contains(want, "p") {
 				want = append(want, "c", "gc", "sn")
 			}
 			sort.Strings(want)
-			if !reflect.DeepEqual(m.checked, want) {
+			if !reflect.DeepEqual(readAgain(m), want) {
 				t.Errorf("after the restore read again %v, want %v", m.checked, want)
 			}
 		}
@@ -1369,7 +1417,7 @@ func minimal(t *testing.T, m *MySQL, db *sql.DB, write string, want []string) {
 		mustExec(t, db, write)
 		mustFingerprint(t, m)
 		if m.checked != nil {
-			if !reflect.DeepEqual(m.checked, want) {
+			if !reflect.DeepEqual(readAgain(m), want) {
 				t.Errorf("after %s read again %v, want %v", write, m.checked, want)
 			}
 			return

@@ -235,7 +235,7 @@ func TestMySQLFingerprintFormat1(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := hash([]byte(localView(def, work))); v1["view:same"] != want {
+			if want := hash([]byte(localView(def, work, false))); v1["view:same"] != want {
 				t.Errorf("format 1 view hash %s, want %s", v1["view:same"], want)
 			}
 

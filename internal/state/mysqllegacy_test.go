@@ -29,9 +29,9 @@ func (m *MySQL) legacyFingerprintAs(ctx context.Context, c *sql.Conn, db string,
 			return nil, err
 		}
 		if format >= 2 {
-			f["view:"+v] = hash([]byte(localView(r["Create View"], db) + "\x00" + r["collation_connection"]))
+			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold) + "\x00" + r["collation_connection"]))
 		} else {
-			f["view:"+v] = hash([]byte(localView(r["Create View"], db)))
+			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold)))
 		}
 	}
 	for _, s := range objs.sequences {

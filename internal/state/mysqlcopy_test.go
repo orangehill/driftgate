@@ -321,7 +321,7 @@ func testFKGroups(t *testing.T, dsn string) {
 		jobs = append(jobs, tableJob{t: tb})
 	}
 	var groups []string
-	for _, g := range fkGroups(ctx, c, []string{pristine, work}, jobs) {
+	for _, g := range fkGroups(ctx, c, []string{pristine, work}, jobs, false) {
 		var names []string
 		for _, j := range g {
 			names = append(names, j.t)
