@@ -320,8 +320,8 @@ func repoLeaks(set *snapshot.Set, d *pii.Detector) ([]leak, error) {
 	return out, nil
 }
 
-// migrateState records the state fingerprint of a baseline captured before
-// fingerprint format 2 in the current format, once capture.MigrateState
+// migrateState records the state fingerprint of a baseline captured in an
+// older fingerprint format in the current one, once capture.MigrateState
 // has shown that the data is the one the baseline was captured from. The
 // change is logged like an acceptance; the records stay as they are.
 func migrateState(ctx context.Context, p *config.Project, name string, out io.Writer) error {

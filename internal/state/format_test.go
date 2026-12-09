@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -187,6 +188,54 @@ func TestPostgresSchemaItems(t *testing.T) {
 	// The fingerprint of some items has only those.
 	if got, _ := p.Fingerprint(ctx, []string{"table:public.plain", "type:public.mood"}); len(got) != 2 {
 		t.Fatalf("fingerprint of two items: %v", got)
+	}
+}
+
+// TestMySQLFingerprintFormat2: on a server with lower_case_table_names 1
+// or 2 and a database whose name has upper case letters, format 2 hashes a
+// view with its own database in it (the server writes it in lower case) and
+// format 3 without; every other item is the same in both.
+func TestMySQLFingerprintFormat2(t *testing.T) {
+	for _, dsn := range mysqlServers(t) {
+		u, _ := url.Parse(dsn)
+		t.Run(u.Host, func(t *testing.T) {
+			ctx := context.Background()
+			work := "DGT_Fmt2_Case"
+			root := mysqlAdmin(t, dsn, "")
+			mixedCaseSchema(t, root) // skips with lower_case_table_names=0
+			mustExec(t, root, "DROP DATABASE IF EXISTS "+work, "CREATE DATABASE "+work)
+			t.Cleanup(func() { root.Exec("DROP DATABASE IF EXISTS " + work) })
+			mustExec(t, mysqlAdmin(t, dsn, work), "CREATE TABLE P (id INT PRIMARY KEY)", "INSERT INTO P VALUES (1)",
+				"CREATE VIEW v AS SELECT id FROM P")
+			m, err := NewMySQL(Options{Name: "db", DSN: dsn, Working: work, Pristine: work + "_pristine"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Close()
+			v2, err := m.FingerprintAs(ctx, 2, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v3 := mustFingerprint(t, m)
+			if d := Diff(v2, v3); !reflect.DeepEqual(d, []string{"view:v"}) {
+				t.Fatalf("formats differ in %v", d)
+			}
+			c, err := root.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			r, err := show(ctx, c, "VIEW", work, "v")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := hash([]byte(localView(r["Create View"], work, false) + "\x00" + r["collation_connection"])); v2["view:v"] != want {
+				t.Errorf("format 2 view hash %s, want %s (as the release before format 3)", v2["view:v"], want)
+			}
+			if def := localView(r["Create View"], work, true); strings.Contains(strings.ToLower(def), strings.ToLower(work)) {
+				t.Errorf("format 3 view definition still names its database: %s", def)
+			}
+		})
 	}
 }
 

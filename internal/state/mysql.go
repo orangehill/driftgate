@@ -586,7 +586,9 @@ func (m *MySQL) fingerprint(ctx context.Context, c *sql.Conn, db string, items [
 }
 
 // fingerprintAs is fingerprint in a format: format 1 hashed views and
-// triggers without the collation they were made with. A read the server
+// triggers without the collation they were made with, and formats 1 and 2
+// a view's definition with its own database where the server writes that
+// name in lower case (see localView). A read the server
 // stops for a lock is read again in full (retryLocked).
 func (m *MySQL) fingerprintAs(ctx context.Context, c *sql.Conn, db string, items []string, format int) (f Fingerprint, err error) {
 	err = m.retryLocked(ctx, "fingerprint", func(ctx context.Context) error {
@@ -652,9 +654,9 @@ func (m *MySQL) fingerprintOnce(ctx context.Context, c *sql.Conn, db string, ite
 	for i, v := range views {
 		r := shown[i]
 		if format >= 2 {
-			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold) + "\x00" + r["collation_connection"]))
+			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold && format >= 3) + "\x00" + r["collation_connection"]))
 		} else {
-			f["view:"+v] = hash([]byte(localView(r["Create View"], db, m.fold)))
+			f["view:"+v] = hash([]byte(localView(r["Create View"], db, false)))
 		}
 	}
 	shown = shown[len(views):]
