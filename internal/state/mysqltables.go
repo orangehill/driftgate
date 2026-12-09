@@ -43,7 +43,7 @@ type tableState struct {
 	at     int64             // server time (Unix seconds) the update times were read at
 	update map[string]int64  // base table → UPDATE_TIME (Unix seconds), where the server keeps it
 	always map[string]bool   // tables whose signals say nothing (partitioned tables on MySQL)
-	names  tableNames        // the base tables, for names the server reports (foreign keys)
+	names  tableNames        // with MySQL.fold, the base tables, for names the server reports (foreign keys)
 }
 
 // mariadb reports whether the server is MariaDB; m.server and m.version
@@ -91,7 +91,8 @@ func (m *MySQL) tableCounters(ctx context.Context, c *sql.Conn, db string) (*tab
 	}
 	if m.fold {
 		// The counters name a table of mixed case in lower case (see
-		// tableNames); with fold no two tables differ only in case.
+		// tableNames); such a server holds no two tables whose names
+		// differ only in case.
 		lower := make(map[string]string, len(counts))
 		for k, v := range counts {
 			lower[strings.ToLower(k)] = v
@@ -135,7 +136,9 @@ func (m *MySQL) tableCounters(ctx context.Context, c *sql.Conn, db string) (*tab
 	if err := rows.Err(); err != nil {
 		return nil, "", err
 	}
-	st.names = newTableNames(m.fold, slices.Collect(maps.Keys(st.signal)))
+	if m.fold {
+		st.names = newTableNames(true, slices.Collect(maps.Keys(st.signal)))
+	}
 	return st, "", nil
 }
 

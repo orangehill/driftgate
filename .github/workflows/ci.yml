@@ -268,24 +268,29 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+      # Both formulae read $(brew --prefix)/etc/my.cnf, whose MySQL options
+      # MariaDB refuses: every server here starts with --no-defaults.
       - name: Start MySQL and MariaDB
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install mysql@8.4 mariadb@11.4
-          my=$(brew --prefix mysql@8.4)/bin maria=$(brew --prefix mariadb@11.4)/bin
-          $my/mysqld --initialize-insecure --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql"
-          $my/mysqld --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql" --port=3306 --bind-address=127.0.0.1 \
+          brew install mysql@8.4 mariadb@11.4 || true
+          my=$(brew --prefix mysql@8.4) maria=$(brew --prefix mariadb@11.4)
+          test -x $my/bin/mysqld && test -x $maria/bin/mariadbd
+          $my/bin/mysqld --no-defaults --initialize-insecure --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql"
+          $my/bin/mysqld --no-defaults --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql" --port=3306 --bind-address=127.0.0.1 \
             --socket="$RUNNER_TEMP/mysql.sock" --mysqlx=OFF --log-error="$RUNNER_TEMP/mysql.err" &
-          $maria/mariadb-install-db --auth-root-authentication-method=normal --lower-case-table-names=2 --datadir="$RUNNER_TEMP/maria" >/dev/null
-          $maria/mariadbd --lower-case-table-names=2 --userstat=1 --datadir="$RUNNER_TEMP/maria" --port=3307 --bind-address=127.0.0.1 \
-            --socket="$RUNNER_TEMP/maria.sock" --log-error="$RUNNER_TEMP/maria.err" &
-          for i in $(seq 60); do
-            $my/mysql -uroot -h127.0.0.1 -P3306 -e "SELECT 1" >/dev/null 2>&1 && $maria/mariadb -uroot -h127.0.0.1 -P3307 -e "SELECT 1" >/dev/null 2>&1 && break
-            sleep 2
-          done
-          $my/mysql -uroot -h127.0.0.1 -P3306 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER 'root'@'localhost'"
-          drop=$($maria/mariadb -uroot -h127.0.0.1 -P3307 -N -e "SELECT GROUP_CONCAT(CONCAT('root@', QUOTE(host))) FROM mysql.user WHERE user = 'root'")
-          $maria/mariadb -uroot -h127.0.0.1 -P3307 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER $drop"
-          for p in 3306 3307; do $my/mysql -uroot -pdg -h127.0.0.1 -P$p -e "SELECT VERSION(), @@lower_case_table_names, CURRENT_USER()"; done
+          $maria/bin/mariadb-install-db --no-defaults --basedir=$maria --auth-root-authentication-method=normal \
+            --lower-case-table-names=2 --datadir="$RUNNER_TEMP/maria" >/dev/null
+          $maria/bin/mariadbd --no-defaults --lower-case-table-names=2 --userstat=1 --datadir="$RUNNER_TEMP/maria" --port=3307 \
+            --bind-address=127.0.0.1 --socket="$RUNNER_TEMP/maria.sock" --log-error="$RUNNER_TEMP/maria.err" &
+          up() { $my/bin/mysql -uroot -h127.0.0.1 -P3306 -e "SELECT 1" && $maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -e "SELECT 1"; } >/dev/null 2>&1
+          for i in $(seq 60); do up && break; sleep 2; done
+          up || { cat "$RUNNER_TEMP"/*.err; exit 1; }
+          $my/bin/mysql -uroot -h127.0.0.1 -P3306 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER 'root'@'localhost'"
+          drop=$($maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -N -e "SELECT GROUP_CONCAT(CONCAT('root@', QUOTE(host))) FROM mysql.user WHERE user = 'root'")
+          $maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER $drop"
+          for p in 3306 3307; do $my/bin/mysql -uroot -pdg -h127.0.0.1 -P$p -e "SELECT VERSION(), @@lower_case_table_names, CURRENT_USER()"; done
       - name: Test
         run: go test -count=1 -timeout "$GO_TEST_TIMEOUT" ./internal/state/
 

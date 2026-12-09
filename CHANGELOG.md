@@ -12,8 +12,8 @@ versioning. Read **Upgrading** before you update an existing project.
 
 - MySQL and MariaDB with `lower_case_table_names=2` (the macOS default) name a table in lower case in some places, also when it was made in mixed case. DriftGate now reads those names as the table's own:
   - The state fingerprint matches each table to its checksum. Before, it stopped with "CHECKSUM TABLE returned no row for …".
-  - The per-table write counters and the tables a foreign key reaches count for such tables again.
-  - Seed and restore make the views of a database of mixed case in the right database. Before, the pristine copy lost them ("Table … already exists").
+  - The per-table write counters and the tables a foreign key reaches now count for such tables.
+  - Seed and restore now copy the views of a database whose name has upper case letters. Before, the pristine copy lost them ("Table … already exists"). A view of such a database reads as changed once against a fingerprint of an earlier version.
 
 ## [1.2.0] - 2026-11-30
 

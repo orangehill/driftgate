@@ -19,7 +19,9 @@ type tableNames struct {
 
 // newTableNames reads names against tables. fold is whether the server
 // compares table names without case (lower_case_table_names is not 0);
-// without it every name stays as it is.
+// without it every name stays as it is. Such a server holds no two tables
+// whose names differ only in case; should tables still have them, a name
+// that matches both stays as reported, never given to either.
 func newTableNames(fold bool, tables []string) tableNames {
 	n := tableNames{fold: fold}
 	if !fold {

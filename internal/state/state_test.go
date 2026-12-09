@@ -939,15 +939,15 @@ func mixedCaseSchema(t *testing.T, root *sql.DB) []string {
 	return out
 }
 
-// readAgain is the tables the last fingerprint checksummed (m.checked) in
-// lower case, as the tests name them.
-func readAgain(m *MySQL) []string {
-	if m.checked == nil {
-		return nil
-	}
-	out := make([]string, len(m.checked))
-	for i, t := range m.checked {
-		out[i] = strings.ToLower(t)
+// spelled gives the tables the tests name (p, c …) as mixedCaseSchema
+// created them (P, C) when mixed, sorted as m.checked is.
+func spelled(tables []string, mixed bool) []string {
+	out := make([]string, len(tables))
+	for i, t := range tables {
+		if mixed && (t == "p" || t == "c") {
+			t = strings.ToUpper(t)
+		}
+		out[i] = t
 	}
 	sort.Strings(out)
 	return out
@@ -1170,8 +1170,8 @@ func testMySQLWriteCheck(t *testing.T, dsn string, noTables, mixed bool) {
 			}
 			// Tables written in the second of the last reading are read
 			// again too (see written); minimal reads are checked below.
-			for _, want := range w.read {
-				if !contains(readAgain(m), want) {
+			for _, want := range spelled(w.read, mixed) {
+				if !contains(m.checked, want) {
 					t.Errorf("after %s read again %v, want %v", w.sql, m.checked, w.read)
 				}
 			}
@@ -1195,7 +1195,7 @@ func testMySQLWriteCheck(t *testing.T, dsn string, noTables, mixed bool) {
 		}
 		// A second after the last write, only the next one is read.
 		minimal(t, m, db, "INSERT INTO untouched VALUES (3)", []string{"untouched"})
-		minimal(t, m, db, "UPDATE p SET n = n + 1 WHERE id = 9", []string{"audit", "c", "gc", "p", "sn", "tally"})
+		minimal(t, m, db, "UPDATE p SET n = n + 1 WHERE id = 9", spelled([]string{"audit", "c", "gc", "p", "sn", "tally"}, mixed))
 	}
 
 	// A transaction still open while the fingerprint is taken: its commit
@@ -1307,14 +1307,14 @@ func testMySQLRestoreKeepsCounters(t *testing.T, dsn string, mixed bool) {
 			want := []string{"untouched"}
 			for _, it := range changed {
 				if tb, ok := strings.CutPrefix(it, "table:"); ok {
-					want = append(want, strings.ToLower(tb))
+					want = append(want, tb)
 				}
 			}
-			if contains(want, "p") {
-				want = append(want, "c", "gc", "sn")
+			if contains(want, spelled([]string{"p"}, mixed)[0]) {
+				want = append(want, spelled([]string{"c", "gc", "sn"}, mixed)...)
 			}
 			sort.Strings(want)
-			if !reflect.DeepEqual(readAgain(m), want) {
+			if !reflect.DeepEqual(m.checked, want) {
 				t.Errorf("after the restore read again %v, want %v", m.checked, want)
 			}
 		}
@@ -1417,7 +1417,7 @@ func minimal(t *testing.T, m *MySQL, db *sql.DB, write string, want []string) {
 		mustExec(t, db, write)
 		mustFingerprint(t, m)
 		if m.checked != nil {
-			if !reflect.DeepEqual(readAgain(m), want) {
+			if !reflect.DeepEqual(m.checked, want) {
 				t.Errorf("after %s read again %v, want %v", write, m.checked, want)
 			}
 			return

@@ -611,3 +611,50 @@ func testMySQLKeepsConnections(t *testing.T, dsn string) {
 		t.Errorf("pristine tables hashed: %v, want [e]", hashed)
 	}
 }
+
+// TestFKGroupsMixedCase: with lower_case_table_names 1 or 2 a foreign key
+// names the table it references as its statement wrote it (p for P), and
+// the two tables still land in one group.
+func TestFKGroupsMixedCase(t *testing.T) {
+	for _, dsn := range mysqlServers(t) {
+		u, _ := url.Parse(dsn)
+		t.Run(u.Host, func(t *testing.T) {
+			ctx := context.Background()
+			work := "DGT_FKG_Case"
+			root := mysqlAdmin(t, dsn, "")
+			mixedCaseSchema(t, root) // skips with lower_case_table_names=0
+			mustExec(t, root, "DROP DATABASE IF EXISTS "+work, "CREATE DATABASE "+work)
+			t.Cleanup(func() { root.Exec("DROP DATABASE IF EXISTS " + work) })
+			mustExec(t, mysqlAdmin(t, dsn, work),
+				"CREATE TABLE P (id INT PRIMARY KEY)",
+				"CREATE TABLE C (id INT PRIMARY KEY, pid INT, FOREIGN KEY (pid) REFERENCES p (id))",
+				"CREATE TABLE x (id INT PRIMARY KEY)")
+			m, err := NewMySQL(Options{Name: "db", DSN: dsn, Working: work})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Close()
+			c, err := m.session(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			if _, err := m.mariadb(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			var groups []string
+			for _, g := range fkGroups(ctx, c, []string{work}, []tableJob{{t: "x"}, {t: "C"}, {t: "P"}}, m.fold) {
+				var names []string
+				for _, j := range g {
+					names = append(names, j.t)
+				}
+				sort.Strings(names)
+				groups = append(groups, strings.Join(names, " "))
+			}
+			sort.Strings(groups)
+			if want := "C P|x"; strings.Join(groups, "|") != want {
+				t.Fatalf("groups %q, want %q", strings.Join(groups, "|"), want)
+			}
+		})
+	}
+}
