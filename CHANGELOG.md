@@ -8,6 +8,19 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-09
+
+### Upgrading
+
+- The state fingerprint has format 3. It changes only a MySQL/MariaDB view in a database whose name has upper case letters, on macOS or Windows (`lower_case_table_names` 1 or 2). If a capture then says the state differs from the baseline's, run `driftgate seed` and `driftgate verify --baseline <name> --migrate-state` once. ([#78](https://github.com/orangehill/driftgate/pull/78))
+
+### Fixed
+
+- MySQL and MariaDB with `lower_case_table_names=2` (the macOS default) name a table in lower case in some places, also when it was made in mixed case. DriftGate now reads those names as the table's own ([#77](https://github.com/orangehill/driftgate/pull/77), [#78](https://github.com/orangehill/driftgate/pull/78)):
+  - The state fingerprint matches each table to its checksum. Before, it stopped with "CHECKSUM TABLE returned no row for …".
+  - The per-table write counters and the tables a foreign key reaches now count for such tables.
+  - Seed and restore now copy the views of a database whose name has upper case letters. Before, the pristine copy lost them ("Table … already exists").
+
 ## [1.2.0] - 2026-11-30
 
 ### Added
@@ -172,7 +185,8 @@ versioning. Read **Upgrading** before you update an existing project.
 
 - First public release.
 
-[Unreleased]: https://github.com/orangehill/driftgate/compare/v1.2.0...development
+[Unreleased]: https://github.com/orangehill/driftgate/compare/v1.2.1...development
+[1.2.1]: https://github.com/orangehill/driftgate/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/orangehill/driftgate/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/orangehill/driftgate/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/orangehill/driftgate/compare/v1.0.1...v1.0.2

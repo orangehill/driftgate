@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,7 +171,7 @@ func TestFingerprintFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	logBefore, _ := os.ReadFile(filepath.Join(base, baseline.LogFile))
-	if code, out, errOut := runCLI(t, "verify", "--config", p.cfg, "--baseline", "local", "--migrate-state"); code != ExitClean || !strings.Contains(out, "now in format 2") {
+	if code, out, errOut := runCLI(t, "verify", "--config", p.cfg, "--baseline", "local", "--migrate-state"); code != ExitClean || !strings.Contains(out, fmt.Sprintf("now in format %d", state.FingerprintFormat)) {
 		t.Fatalf("migrate-state: exit %d\n%s\n%s", code, out, errOut)
 	}
 	logAfter, _ := os.ReadFile(filepath.Join(base, baseline.LogFile))

@@ -150,7 +150,7 @@ func (m *MySQL) copyTables(ctx context.Context, c *sql.Conn, src, dst string, jo
 	}
 	groups := [][]tableJob{jobs}
 	if copyConns > 1 && len(jobs) > 1 {
-		groups = fkGroups(ctx, c, []string{src, dst}, jobs)
+		groups = fkGroups(ctx, c, []string{src, dst}, jobs, m.fold)
 	}
 	if len(groups) <= 1 {
 		for _, j := range jobs {
@@ -258,8 +258,13 @@ func (m *MySQL) copyTables(ctx context.Context, c *sql.Conn, src, dst string, jo
 
 // fkGroups splits the jobs into groups of tables that foreign keys join, in
 // any of the databases; every job is in exactly one group. When the keys
-// cannot be read, all jobs are one group.
-func fkGroups(ctx context.Context, c *sql.Conn, dbs []string, jobs []tableJob) [][]tableJob {
+// cannot be read, all jobs are one group. fold: as MySQL.fold.
+func fkGroups(ctx context.Context, c *sql.Conn, dbs []string, jobs []tableJob, fold bool) [][]tableJob {
+	tables := make([]string, len(jobs))
+	for i, j := range jobs {
+		tables[i] = j.t
+	}
+	names := newTableNames(fold, tables)
 	parent := map[string]string{}
 	var root func(string) string
 	root = func(t string) string {
@@ -283,7 +288,7 @@ func fkGroups(ctx context.Context, c *sql.Conn, dbs []string, jobs []tableJob) [
 				rows.Close()
 				return [][]tableJob{jobs}
 			}
-			if ra, rb := root(a), root(b); ra != rb {
+			if ra, rb := root(names.of(a)), root(names.of(b)); ra != rb {
 				parent[ra] = rb
 			}
 		}
@@ -636,7 +641,7 @@ func (m *MySQL) tableHash(ctx context.Context, c *sql.Conn, db, t string) (strin
 	if err != nil {
 		return "", err
 	}
-	sums, err := checksumGroup(ctx, c, db, []string{t}, map[string]string{t: def}, mariadb)
+	sums, err := checksumGroup(ctx, c, db, []string{t}, map[string]string{t: def}, mariadb, newTableNames(m.fold, []string{t}))
 	if err != nil {
 		return "", err
 	}

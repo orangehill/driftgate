@@ -2,8 +2,10 @@ name: ci
 
 # Changes to documents alone run only docs.yml (the docs test, no database).
 # Branches are checked with the local tests; CI runs on main and development,
-# on pull requests and by hand. The release workflow runs these same jobs
-# (workflow_call), so a release passes exactly the checks of CI. The CI badge
+# on pull requests and by hand. A release reuses a run of its commit that
+# passed (push, by hand or nightly) and runs these same jobs itself
+# (workflow_call) only without one, so a release passes exactly the checks
+# of CI. The CI badge
 # in README.md shows this workflow on main.
 on:
   push:
@@ -29,8 +31,10 @@ permissions:
 # A newer push to the same branch cancels the run still going. Called by the
 # release workflow, github.workflow is "release": its checks never cancel a
 # CI run of the same branch, nor share the release's own group.
+# The nightly run has a group of its own, so it never cancels a push's run,
+# the run a release reuses (release.yml, job passed).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 # How long one test package may run before go test stops it (go's default
@@ -90,10 +94,10 @@ jobs:
         with:
           go-version-file: go.mod
       # Service containers take no command line: MariaDB's per-table counters
-      # (userstat) are turned on here. The tests also run without them (the
-      # release runs them so, to test the fallback path).
+      # (userstat) are turned on here. The tests also run without them, to
+      # test the fallback path: nightly, and in a release that checks itself.
       - name: MariaDB userstat
-        if: inputs.mariadb-userstat != 'off'
+        if: inputs.mariadb-userstat != 'off' && github.event_name != 'schedule'
         run: |
           docker exec ${{ job.services.mariadb.id }} mariadb -uroot -pdg -e "SET GLOBAL userstat = 1"
           docker exec ${{ job.services.mariadb-state.id }} mariadb -uroot -pdg -e "SET GLOBAL userstat = 1"
@@ -196,7 +200,7 @@ jobs:
       # a query over TCP (the first start of an image serves only a socket).
       - name: Wait for the databases
         env:
-          USERSTAT: ${{ inputs.mariadb-userstat != 'off' && 'SET GLOBAL userstat = 1' || 'SELECT 1' }}
+          USERSTAT: ${{ inputs.mariadb-userstat != 'off' && github.event_name != 'schedule' && 'SET GLOBAL userstat = 1' || 'SELECT 1' }}
         run: |
           for id in ${{ job.services.mysql.id }} ${{ job.services.mysql-state.id }}; do
             for i in $(seq 90); do
@@ -244,6 +248,53 @@ jobs:
       - name: Fuzz the SQLite restore
         if: runner.os == 'Linux'
         run: go test -run='^$' -fuzz=FuzzSQLiteRestore -fuzztime=60s ./internal/state/
+
+  # MySQL 8.4 and MariaDB 11.4 on macOS, whose file system ignores case:
+  # both run with lower_case_table_names=2 (the macOS default), which no
+  # Linux job can. A table keeps the case it was made with, but the server
+  # names it in lower case in CHECKSUM TABLE, its write counters, foreign
+  # keys and view definitions (the mixed case tests of internal/state).
+  # Also for pull requests. The tests expect root@'%', as in the
+  # containers of the jobs above.
+  mysql-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      DRIFTGATE_TEST_MYSQL: mysql://root:dg@127.0.0.1:3306/,mysql://root:dg@127.0.0.1:3307/
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      # Both formulae read $(brew --prefix)/etc/my.cnf, whose MySQL options
+      # MariaDB refuses: every server here starts with --no-defaults.
+      - name: Start MySQL and MariaDB
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install mysql@8.4 mariadb@11.4 || true
+          my=$(brew --prefix mysql@8.4) maria=$(brew --prefix mariadb@11.4)
+          test -x $my/bin/mysqld && test -x $maria/bin/mariadbd
+          $my/bin/mysqld --no-defaults --initialize-insecure --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql"
+          $my/bin/mysqld --no-defaults --lower-case-table-names=2 --datadir="$RUNNER_TEMP/mysql" --port=3306 --bind-address=127.0.0.1 \
+            --socket="$RUNNER_TEMP/mysql.sock" --mysqlx=OFF --log-error="$RUNNER_TEMP/mysql.err" &
+          $maria/bin/mariadb-install-db --no-defaults --basedir=$maria --auth-root-authentication-method=normal \
+            --lower-case-table-names=2 --datadir="$RUNNER_TEMP/maria" >/dev/null
+          $maria/bin/mariadbd --no-defaults --lower-case-table-names=2 --userstat=1 --datadir="$RUNNER_TEMP/maria" --port=3307 \
+            --bind-address=127.0.0.1 --socket="$RUNNER_TEMP/maria.sock" --log-error="$RUNNER_TEMP/maria.err" &
+          up() { $my/bin/mysql -uroot -h127.0.0.1 -P3306 -e "SELECT 1" && $maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -e "SELECT 1"; } >/dev/null 2>&1
+          for i in $(seq 60); do up && break; sleep 2; done
+          up || { cat "$RUNNER_TEMP"/*.err; exit 1; }
+          $my/bin/mysql -uroot -h127.0.0.1 -P3306 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER 'root'@'localhost'"
+          # mariadb-install-db also makes anonymous accounts (''@localhost),
+          # which match before root@'%': they go with the other root ones.
+          drop=$($maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -N -e "SELECT GROUP_CONCAT(CONCAT(QUOTE(user), '@', QUOTE(host))) FROM mysql.user WHERE user IN ('root', '')")
+          $maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER $drop"
+          for p in 3306 3307; do $my/bin/mysql -uroot -pdg -h127.0.0.1 -P$p -e "SELECT VERSION(), @@lower_case_table_names, CURRENT_USER()"; done
+      - name: Test
+        run: go test -count=1 -timeout "$GO_TEST_TIMEOUT" ./internal/state/
 
   # SQL Server: the driver's tests against SQL Server 2022 (Developer), also
   # for pull requests, with the race detector; the end-to-end and crash
