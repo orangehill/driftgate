@@ -288,7 +288,9 @@ jobs:
           for i in $(seq 60); do up && break; sleep 2; done
           up || { cat "$RUNNER_TEMP"/*.err; exit 1; }
           $my/bin/mysql -uroot -h127.0.0.1 -P3306 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER 'root'@'localhost'"
-          drop=$($maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -N -e "SELECT GROUP_CONCAT(CONCAT('root@', QUOTE(host))) FROM mysql.user WHERE user = 'root'")
+          # mariadb-install-db also makes anonymous accounts (''@localhost),
+          # which match before root@'%': they go with the other root ones.
+          drop=$($maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -N -e "SELECT GROUP_CONCAT(CONCAT(QUOTE(user), '@', QUOTE(host))) FROM mysql.user WHERE user IN ('root', '')")
           $maria/bin/mariadb -uroot -h127.0.0.1 -P3307 -e "CREATE USER 'root'@'%' IDENTIFIED BY 'dg'; GRANT ALL ON *.* TO 'root'@'%' WITH GRANT OPTION; DROP USER $drop"
           for p in 3306 3307; do $my/bin/mysql -uroot -pdg -h127.0.0.1 -P$p -e "SELECT VERSION(), @@lower_case_table_names, CURRENT_USER()"; done
       - name: Test
