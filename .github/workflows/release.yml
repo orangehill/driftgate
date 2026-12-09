@@ -7,7 +7,7 @@ name: release
 # hand with dry-run off publishes only when it is started on a tag (to finish
 # a release whose tag run failed); on a branch it never publishes.
 #
-# Jobs: passed (a full CI run that already passed on this commit), check
+# Jobs: passed (a full CI run that already passed on this code), check
 # (ci.yml itself, only without one) and on-main (the tag is a commit of main) →
 # build (six platforms, built twice, SBOMs, SHA256SUMS) → sign (cosign
 # keyless over SHA256SUMS, build provenance) → publish (in the release
@@ -36,20 +36,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The commit a tag names has usually passed CI already: it runs on every
-  # push to main. passed finds such a run (push, by hand or nightly; a pull
-  # request run skips the database jobs) of this very commit, and check then
-  # does not run the jobs again. Tag after main's CI is green. A commit that
-  # changes only documents has no CI run: check runs then. MariaDB's fallback
+  # The code a tag names has usually passed CI already: it runs on every
+  # push to development, and main gets that code by a merge commit of the
+  # same tree. passed finds a full run (push, by hand or nightly; a pull
+  # request run skips the database jobs) that passed on this commit or on a
+  # parent with the same tree, and check then does not run the jobs again.
+  # A commit whose code no such run passed (a change made on main, or one
+  # of documents alone, which has no CI run) runs check. MariaDB's fallback
   # without userstat is then covered by the nightly run, not this commit's.
   passed:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.find.outputs.run }}
     steps:
-      - name: A full CI run of this commit that passed
+      - name: A full CI run that passed on this code
         id: find
         # A failed lookup leaves run empty: check runs, the release goes on.
         continue-on-error: true
@@ -58,10 +61,19 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=100" \
-            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch" or .event == "schedule")][0].html_url // ""')"
+          tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)"
+          shas="$SHA"
+          for p in $(gh api "repos/$REPO/git/commits/$SHA" --jq '.parents[].sha'); do
+            if [ "$(gh api "repos/$REPO/git/commits/$p" --jq .tree.sha)" = "$tree" ]; then shas="$shas $p"; fi
+          done
+          run=""
+          for s in $shas; do
+            run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$s&status=success&per_page=100" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch" or .event == "schedule")][0].html_url // ""')"
+            if [ -n "$run" ]; then break; fi
+          done
           echo "run=$run" >>"$GITHUB_OUTPUT"
-          if [ -n "$run" ]; then echo "$SHA passed CI: $run"; else echo "no full CI run of $SHA passed: check runs it"; fi
+          if [ -n "$run" ]; then echo "the code of $SHA (tree $tree) passed CI: $run"; else echo "no full CI run passed on the code of $SHA: check runs it"; fi
 
   # The checks of ci.yml itself (one definition): format, vet, staticcheck,
   # tests, fuzzing, govulncheck, the size report and the package gate on the six

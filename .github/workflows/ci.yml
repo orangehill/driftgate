@@ -1,15 +1,17 @@
 name: ci
 
 # Changes to documents alone run only docs.yml (the docs test, no database).
-# Branches are checked with the local tests; CI runs on main and development,
-# on pull requests and by hand. A release reuses a run of its commit that
-# passed (push, by hand or nightly) and runs these same jobs itself
+# Branches are checked with the local tests; CI runs on development, on pull
+# requests and by hand, and nightly on main. main gets the code of development
+# by a pull request whose code passed there: neither that pull request nor
+# the merge runs it again (the jobs below skip a pull request from
+# development). A release reuses a run that passed on a commit with the same
+# code (release.yml, job passed) and runs these same jobs itself
 # (workflow_call) only without one, so a release passes exactly the checks
-# of CI. The CI badge
-# in README.md shows this workflow on main.
+# of CI. The CI badge in README.md shows this workflow on main (nightly).
 on:
   push:
-    branches: [main, development]
+    branches: [development]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:
     paths-ignore: ["docs/**", "**.md"]
@@ -47,6 +49,7 @@ env:
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -221,6 +224,7 @@ jobs:
   # rather than skip without it). The end-to-end and crash tests (kill -9
   # inside a restore and a seed) need a unix; the fuzzer runs on Linux.
   sqlite:
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -257,6 +261,7 @@ jobs:
   # Also for pull requests. The tests expect root@'%', as in the
   # containers of the jobs above.
   mysql-macos:
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -303,6 +308,7 @@ jobs:
   # container the script starts). The image starts slowly; the health check
   # waits for it.
   sqlserver:
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -390,6 +396,7 @@ jobs:
   # it (the store lock, process groups). A cross-compiled build (build)
   # does not run a test.
   windows:
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
