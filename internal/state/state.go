@@ -32,9 +32,12 @@ type Fingerprint map[string]string
 // views, and to a table's definition row security, policies, rules,
 // privileges, comments, column collations, UNLOGGED and the replica
 // identity, to a view's its rules and privileges, to a sequence its
-// parameters and the value setval(…, false) left. Items that did not change keep their hash, so a
-// database without such objects fingerprints as before.
-const FingerprintFormat = 2
+// parameters and the value setval(…, false) left. 3: a MySQL/MariaDB
+// view's definition leaves out its own database also where the server
+// writes that name in lower case (lower_case_table_names 1 or 2, a database
+// whose name has upper case letters). Items that did not change keep their
+// hash, so a database without such objects fingerprints as before.
+const FingerprintFormat = 3
 
 // Formatter is a component that can fingerprint items as an older format
 // (1) made them, so a fingerprint recorded in that format can be compared

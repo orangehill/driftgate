@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -42,15 +43,18 @@ type tableState struct {
 	at     int64             // server time (Unix seconds) the update times were read at
 	update map[string]int64  // base table → UPDATE_TIME (Unix seconds), where the server keeps it
 	always map[string]bool   // tables whose signals say nothing (partitioned tables on MySQL)
+	names  tableNames        // with MySQL.fold, the base tables, for names the server reports (foreign keys)
 }
 
 // mariadb reports whether the server is MariaDB; m.server and m.version
-// are read once.
+// are read once, and with them m.fold.
 func (m *MySQL) mariadb(ctx context.Context, c *sql.Conn) (bool, error) {
 	if m.server == "" {
-		if err := c.QueryRowContext(ctx, "SELECT VERSION()").Scan(&m.version); err != nil {
+		var lower int
+		if err := c.QueryRowContext(ctx, "SELECT VERSION(), @@lower_case_table_names").Scan(&m.version, &lower); err != nil {
 			return false, err
 		}
+		m.fold = lower != 0
 		m.server = dbx.FlavorMySQL
 		if dbx.IsMariaDB(m.version) {
 			m.server = dbx.FlavorMariaDB
@@ -85,6 +89,16 @@ func (m *MySQL) tableCounters(ctx context.Context, c *sql.Conn, db string) (*tab
 	if err := scanPairs(ctx, c, counts, query, db); err != nil {
 		return nil, "", err
 	}
+	if m.fold {
+		// The counters name a table of mixed case in lower case (see
+		// tableNames); such a server holds no two tables whose names
+		// differ only in case.
+		lower := make(map[string]string, len(counts))
+		for k, v := range counts {
+			lower[strings.ToLower(k)] = v
+		}
+		counts = lower
+	}
 	st := &tableState{signal: map[string]string{}, update: map[string]int64{}, always: map[string]bool{}}
 	rows, err := c.QueryContext(ctx, `SELECT UNIX_TIMESTAMP(), TABLE_NAME, COALESCE(AUTO_INCREMENT, '-'), COALESCE(CREATE_TIME, '-'),
 		UNIX_TIMESTAMP(UPDATE_TIME), COALESCE(CREATE_OPTIONS, '')
@@ -101,7 +115,11 @@ func (m *MySQL) tableCounters(ctx context.Context, c *sql.Conn, db string) (*tab
 			return nil, "", err
 		}
 		st.at = int64(now.Float64)
-		n, ok := counts[name]
+		key := name
+		if m.fold {
+			key = strings.ToLower(name)
+		}
+		n, ok := counts[key]
 		if !ok {
 			n = "-" // not opened since the server started
 		}
@@ -115,7 +133,13 @@ func (m *MySQL) tableCounters(ctx context.Context, c *sql.Conn, db string) (*tab
 			st.always[name] = true // no UPDATE_TIME
 		}
 	}
-	return st, "", rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if m.fold {
+		st.names = newTableNames(true, slices.Collect(maps.Keys(st.signal)))
+	}
+	return st, "", nil
 }
 
 // mysqlCountersOff returns why MySQL's per-table signals cannot be trusted
@@ -253,8 +277,10 @@ func onlyRowWrites(before, after map[string]int64) bool {
 
 // cascades maps every table to the tables whose rows its foreign keys
 // change (ON DELETE/UPDATE CASCADE, SET NULL, SET DEFAULT), and lists the
-// tables such a key changes from a parent in another database.
-func cascades(ctx context.Context, c *sql.Conn, db string) (map[string][]string, []string, error) {
+// tables such a key changes from a parent in another database. names
+// spells the tables as information_schema.TABLES does: a key names the
+// table it references as its statement wrote it.
+func cascades(ctx context.Context, c *sql.Conn, db string, names tableNames) (map[string][]string, []string, error) {
 	rows, err := c.QueryContext(ctx, `SELECT TABLE_NAME, REFERENCED_TABLE_NAME, UNIQUE_CONSTRAINT_SCHEMA FROM information_schema.REFERENTIAL_CONSTRAINTS
 		WHERE CONSTRAINT_SCHEMA = ? AND (UPDATE_RULE IN ('CASCADE', 'SET NULL', 'SET DEFAULT') OR DELETE_RULE IN ('CASCADE', 'SET NULL', 'SET DEFAULT'))`, db)
 	if err != nil {
@@ -268,10 +294,12 @@ func cascades(ctx context.Context, c *sql.Conn, db string) (map[string][]string,
 		if err := rows.Scan(&child, &parent, &schema); err != nil {
 			return nil, nil, err
 		}
-		if schema != db {
+		child = names.of(child)
+		if !names.same(schema, db) {
 			foreign = append(foreign, child)
 			continue
 		}
+		parent = names.of(parent)
 		children[parent] = append(children[parent], child)
 	}
 	return children, foreign, rows.Err()
@@ -298,7 +326,7 @@ func written(ctx context.Context, c *sql.Conn, db string, before, after *tableSt
 			return nil, false, nil
 		}
 	}
-	children, foreign, err := cascades(ctx, c, db)
+	children, foreign, err := cascades(ctx, c, db, after.names)
 	if err != nil {
 		return nil, false, err
 	}

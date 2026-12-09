@@ -8,9 +8,16 @@ versioning. Read **Upgrading** before you update an existing project.
 
 ## [Unreleased]
 
+### Upgrading
+
+- The state fingerprint has format 3. It changes only a MySQL/MariaDB view in a database whose name has upper case letters, on macOS or Windows (`lower_case_table_names` 1 or 2). If a capture then says the state differs from the baseline's, run `driftgate seed` and `driftgate verify --baseline <name> --migrate-state` once.
+
 ### Fixed
 
-- On MySQL and MariaDB with `lower_case_table_names=2` (the macOS default), the state fingerprint now matches a table of mixed case to its checksum, which the server reports in lower case. Before, such tables had no checksum and the state fingerprint stopped with "CHECKSUM TABLE returned no row for …".
+- MySQL and MariaDB with `lower_case_table_names=2` (the macOS default) name a table in lower case in some places, also when it was made in mixed case. DriftGate now reads those names as the table's own:
+  - The state fingerprint matches each table to its checksum. Before, it stopped with "CHECKSUM TABLE returned no row for …".
+  - The per-table write counters and the tables a foreign key reaches now count for such tables.
+  - Seed and restore now copy the views of a database whose name has upper case letters. Before, the pristine copy lost them ("Table … already exists").
 
 ## [1.2.0] - 2026-11-30
 
