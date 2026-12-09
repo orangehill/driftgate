@@ -49,7 +49,7 @@ env:
 
 jobs:
   test:
-    if: github.event_name != 'pull_request' || github.head_ref != 'development'
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -224,7 +224,7 @@ jobs:
   # rather than skip without it). The end-to-end and crash tests (kill -9
   # inside a restore and a seed) need a unix; the fuzzer runs on Linux.
   sqlite:
-    if: github.event_name != 'pull_request' || github.head_ref != 'development'
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -261,7 +261,7 @@ jobs:
   # Also for pull requests. The tests expect root@'%', as in the
   # containers of the jobs above.
   mysql-macos:
-    if: github.event_name != 'pull_request' || github.head_ref != 'development'
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -308,7 +308,7 @@ jobs:
   # container the script starts). The image starts slowly; the health check
   # waits for it.
   sqlserver:
-    if: github.event_name != 'pull_request' || github.head_ref != 'development'
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -396,7 +396,7 @@ jobs:
   # it (the store lock, process groups). A cross-compiled build (build)
   # does not run a test.
   windows:
-    if: github.event_name != 'pull_request' || github.head_ref != 'development'
+    if: github.event_name != 'pull_request' || github.head_ref != 'development' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
