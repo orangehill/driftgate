@@ -161,9 +161,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # install and start the application on 127.0.0.1
-      - uses: orangehill/driftgate@v1.2.0
+      - uses: orangehill/driftgate@v1.2.1
         with:
-          version: v1.2.0
+          version: v1.2.1
           args: --skip-private
           junit: driftgate-junit.xml
 ```
